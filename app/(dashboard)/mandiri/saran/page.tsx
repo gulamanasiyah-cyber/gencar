@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { MessageSquare, ArrowLeft } from "lucide-react";
+import { MessageSquare, ArrowLeft, Download } from "lucide-react";
 import Link from "next/link";
 import Swal from "sweetalert2";
 
@@ -77,6 +77,33 @@ export default function SaranRomanticRoom() {
         return s.kepada === filterKepada;
     });
 
+    const [exporting, setExporting] = useState(false);
+
+    // Isi file mengikuti filter yang sedang aktif di layar
+    const handleExportExcel = async () => {
+        setExporting(true);
+        try {
+            const [{ default: ExcelJS }, { buildSaranWorkbook }] = await Promise.all([import("exceljs"), import("@/lib/export-saran")]);
+            const namaKegiatan = filterKegiatanId === "all" ? "Semua Kegiatan"
+                : filterKegiatanId === "none" ? "Belum Dikaitkan"
+                : kegiatanList.find(k => k.id === filterKegiatanId)?.judul || "-";
+            const workbook = buildSaranWorkbook(ExcelJS, filteredSaran, { kegiatan: namaKegiatan, kepada: filterKepada });
+
+            const buffer = await workbook.xlsx.writeBuffer();
+            const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `Saran_Masukan_${namaKegiatan.replace(/[^a-zA-Z0-9]+/g, "_")}_${new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" })}.xlsx`;
+            a.click();
+            URL.revokeObjectURL(url);
+        } catch (error) {
+            console.error("Export saran error:", error);
+            Swal.fire('Gagal', 'Gagal membuat file Excel', 'error');
+        } finally {
+            setExporting(false);
+        }
+    };
+
     return (
         <div className="saran-layout">
             <header className="page-header">
@@ -128,6 +155,14 @@ export default function SaranRomanticRoom() {
                             <option value="Tim PNKB dan Ibu Gambuh">Tim PNKB dan Ibu Gambuh</option>
                             <option value="Lainnya">Lainnya</option>
                         </select>
+                        <button
+                            onClick={handleExportExcel}
+                            disabled={loading || exporting || filteredSaran.length === 0}
+                            style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 16px', borderRadius: '8px', border: 'none', background: '#16a34a', color: 'white', fontSize: '14px', fontWeight: 700, cursor: loading || exporting || filteredSaran.length === 0 ? 'not-allowed' : 'pointer', opacity: loading || exporting || filteredSaran.length === 0 ? 0.5 : 1 }}
+                        >
+                            <Download size={16} />
+                            {exporting ? "Menyiapkan..." : "Export Excel"}
+                        </button>
                     </div>
 
                     <div className="card-body">

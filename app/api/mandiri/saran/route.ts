@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { saranMasukan, mandiriKegiatan } from "@/lib/schema";
-import { and, eq, desc, isNull } from "drizzle-orm";
+import { and, eq, desc, isNull, sql } from "drizzle-orm";
 import { ensureSaranActivitySchema } from "@/lib/mandiri-schema";
 
 export async function GET(request: NextRequest) {
@@ -26,6 +26,12 @@ export async function GET(request: NextRequest) {
             nama: saranMasukan.nama,
             userId: saranMasukan.userId,
             isAnonim: saranMasukan.isAnonim,
+            // EXISTS (bukan join) agar saran tidak terduplikasi bila pengirim punya lebih dari satu data panitia
+            statusPengirim: sql<string | null>`CASE
+                WHEN saran_masukan.user_id IS NULL THEN NULL
+                WHEN EXISTS (SELECT 1 FROM form_panitia_dan_pengurus fp WHERE fp.generus_id = saran_masukan.user_id) THEN 'Panitia'
+                WHEN EXISTS (SELECT 1 FROM generus g WHERE g.id = saran_masukan.user_id) THEN 'Peserta'
+            END`,
             createdAt: saranMasukan.createdAt,
         })
             .from(saranMasukan)

@@ -960,7 +960,8 @@ export default function MandiriDesaTreePage() {
 
         </div>
       </div>
-      <style>{`
+      {/* dangerouslySetInnerHTML agar tanda ">" tidak di-escape saat SSR (penyebab hydration mismatch). CSS ini statis. */}
+      <style dangerouslySetInnerHTML={{ __html: `
         .wil-page { box-sizing: border-box; max-width: 100%; }
         .wil-card { box-sizing: border-box; min-width: 0; max-width: 100%; }
         .wil-grid > * { min-width: 0; }
@@ -988,7 +989,7 @@ export default function MandiriDesaTreePage() {
           .wil-desa-list { padding: 8px 8px 10px 10px !important; }
           .wil-kel-list { padding: 8px 8px 10px 10px !important; }
         }
-      `}</style>
+      ` }} />
     </div>
   );
 }
