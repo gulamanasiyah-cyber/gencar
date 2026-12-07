@@ -318,11 +318,11 @@ export default function MemberStatPage({ me, stat }: { me: MemberIdentity; stat:
         </div>
       </div>
 
-      {/* Kebiasaan Telat (Bar Chart + Filters) */}
+      {/* Data Keterlambatan (Bar Chart + Filters) */}
       <div className="card" style={{ minWidth: 0, padding: "18px 16px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
           <div>
-            <h4 style={{ fontSize: 14, fontWeight: 800, letterSpacing: "-0.02em" }}>Kebiasaan Telat</h4>
+            <h4 style={{ fontSize: 14, fontWeight: 800, letterSpacing: "-0.02em" }}>Data Keterlambatan</h4>
             <p className="muted" style={{ fontSize: 11, margin: "2px 0 0" }}>Riwayat & durasi keterlambatan acara</p>
           </div>
 
