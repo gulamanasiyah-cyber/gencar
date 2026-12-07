@@ -36,6 +36,7 @@ import {
   UnfoldVertical as IcoUnfold,
   FileText as IcoFileText,
   FileCheck as IcoFileCheck,
+  Briefcase as IcoBriefcase,
   Filter as IcoFilter,
   Eye as IcoEye,
   List as IcoList,
@@ -898,11 +899,36 @@ function AdminShell({
     return () => { cancel = true; if (id != null) window.clearInterval(id); window.removeEventListener("focus", onFocus); window.removeEventListener("pengajuan:refresh" as unknown as string, onRefresh); document.removeEventListener("visibilitychange", onVis); };
   }, [page]);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [lokerReviewCount, setLokerReviewCount] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadSummary = async () => {
+      try {
+        const res = await apiFetch<{ needsReviewCount?: number }>("/api/lowongan/summary");
+        if (!cancelled && typeof res?.needsReviewCount === "number") {
+          setLokerReviewCount(res.needsReviewCount);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    void loadSummary();
+    const onRefresh = () => void loadSummary();
+    window.addEventListener("lowongan:refresh", onRefresh);
+    window.addEventListener("focus", onRefresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("lowongan:refresh", onRefresh);
+      window.removeEventListener("focus", onRefresh);
+    };
+  }, [page]);
 
   const navItems: { key: string; label: string; icon: React.ReactNode; badge?: number }[] = [
     { key: "anggota", label: "Anggota", icon: <IcoUsers /> },
     { key: "kegiatan", label: "Kegiatan", icon: <IcoCalendar /> },
     { key: "pengajuan", label: "Pengajuan", icon: <IcoFileCheck />, badge: pendingCount },
+    { key: "loker", label: "Loker", icon: <IcoBriefcase />, badge: lokerReviewCount },
     { key: "users", label: "User", icon: <IcoShield /> },
     ...(role === "admin_daerah" ? [{ key: "wilayah", label: "Wilayah", icon: <IcoMapPin /> }] : []),
     { key: "qr", label: "QR Wilayah", icon: <IcoQr /> },
@@ -918,13 +944,14 @@ function AdminShell({
   ];
 
   const mobileMoreItems = [
+    { key: "loker", label: "Loker", desc: "Lowongan kerja & moderasi", icon: <IcoBriefcase size={20} /> },
     { key: "users", label: "User Admin", desc: "Kelola akun & peran", icon: <IcoShield size={20} /> },
     ...(role === "admin_daerah" ? [{ key: "wilayah", label: "Wilayah", desc: "Desa & kelompok", icon: <IcoMapPin size={20} /> }] : []),
     { key: "qr", label: "QR Wilayah", desc: "Kartu presensi QR", icon: <IcoQr size={20} /> },
     { key: "statistik", label: "Statistik", desc: "Data & grafik muda-mudi", icon: <IcoBarChart size={20} /> },
   ];
 
-  const moreNavKeys = ["users", "wilayah", "qr", "statistik"];
+  const moreNavKeys = ["loker", "users", "wilayah", "qr", "statistik"];
   const isMoreActive = moreNavKeys.includes(page);
 
   return (
@@ -6331,9 +6358,24 @@ import MemberShell from "./features/member/MemberShell";
 import type { MemberPageKey } from "./features/member/MemberShell";
 import MemberHomePage from "./features/member/MemberHomePage";
 import MemberPekerjaanPage from "./features/member/MemberPekerjaanPage";
+import MemberLowonganPanel from "./features/member/MemberLowonganPanel";
 import MemberProfilePage from "./features/member/MemberProfilePage";
 import MemberStatPage from "./features/member/MemberStatPage";
 import { type MemberIdentity, type MemberKehadiran, type MemberKegiatan } from "./features/member/types";
+
+function AdminLowonganPage() {
+  return (
+    <div style={{ display: "grid", gap: 16 }}>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Loker &amp; Opportunity</h1>
+          <p className="page-sub">Kelola, posting info resmi, dan moderasi lowongan pekerjaan se-Daerah.</p>
+        </div>
+      </div>
+      <MemberLowonganPanel mode="admin" />
+    </div>
+  );
+}
 
 /** Map stats mentah dari GET /api/generus/:id ke bentuk MemberKehadiran untuk halaman member. */
 function mapMemberStats(s: any): MemberKehadiran {
@@ -6491,7 +6533,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         onExit={async () => { await logout(); navigate("/login", { replace: true }); }}
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
       >
-        {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} />}
+        {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} />}
         {memberPage === "pekerjaan" && <MemberPekerjaanPage me={fallbackMe} />}
         {memberPage === "profil" && <MemberProfilePage me={fallbackMe} stat={fallbackStat} kegiatan={effectiveKegiatan} onUpdate={handleProfileUpdate} onLogout={async () => { await logout(); navigate("/login", { replace: true }); }} />}
         {memberPage === "statistik" && <MemberStatPage me={fallbackMe} stat={fallbackStat} />}
@@ -6511,7 +6553,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         onExit={async () => { await logout(); navigate("/login", { replace: true }); }}
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
       >
-        {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} />}
+        {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} />}
         {memberPage === "pekerjaan" && <MemberPekerjaanPage me={fallbackMe} />}
         {memberPage === "profil" && <MemberProfilePage me={fallbackMe} stat={fallbackStat} kegiatan={effectiveKegiatan} onUpdate={handleProfileUpdate} onLogout={async () => { await logout(); navigate("/login", { replace: true }); }} />}
         {memberPage === "statistik" && <MemberStatPage me={fallbackMe} stat={fallbackStat} />}
@@ -6526,6 +6568,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         {effectivePage === "anggota" && <AnggotaPage role={role} />}
         {effectivePage === "kegiatan" && <KegiatanAdmin role={role} />}
         {effectivePage === "pengajuan" && <ProfileRequestsPage />}
+        {effectivePage === "loker" && <AdminLowonganPage />}
         {effectivePage === "users" && <UsersManage role={role} />}
         {effectivePage === "wilayah" && <WilayahPage role={role} />}
         {effectivePage === "qr" && <QrWilayahPage role={role} />}

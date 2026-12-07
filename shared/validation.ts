@@ -366,7 +366,9 @@ export const lowonganCreateSchema = z.object({
     ),
 });
 
+export const lowonganUpdateSchema = lowonganCreateSchema.partial();
 export const lowonganReportSchema = z.object({}).passthrough().optional();
 
 export type LowonganCreateInput = z.infer<typeof lowonganCreateSchema>;
+export type LowonganUpdateInput = z.infer<typeof lowonganUpdateSchema>;
 

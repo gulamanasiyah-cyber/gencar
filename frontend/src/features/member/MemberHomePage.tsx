@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Clock3, QrCode, LocateFixed, ChevronLeft, ChevronRight, CalendarDays, MapPin, X as IcoX, ShieldCheck, AlertTriangle, Send } from "lucide-react";
+import { Clock3, QrCode, LocateFixed, ChevronLeft, ChevronRight, CalendarDays, MapPin, X as IcoX, ShieldCheck, AlertTriangle, Send, Briefcase, Building } from "lucide-react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Html5Qrcode } from "html5-qrcode";
@@ -62,9 +62,23 @@ function parseQrToken(raw: string): QrHit {
   return null;
 }
 
-export default function MemberHomePage({ me, kegiatanList = [] }: { me: MemberIdentity; kegiatanList?: MemberKegiatan[]; go?: (k: any) => void }) {
+export default function MemberHomePage({ me, kegiatanList = [], go }: { me: MemberIdentity; kegiatanList?: MemberKegiatan[]; go?: (k: any) => void }) {
   const sourceList = kegiatanList;
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [lokerPreview, setLokerPreview] = useState<{ id: string; judul: string; pemberi: string; lokasi: string; tipe: string; expiresAt: string }[]>([]);
+  const [lokerTotal, setLokerTotal] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<{ data?: { id: string; judul: string; pemberi: string; lokasi: string; tipe: string; expiresAt: string }[]; total?: number }>("/api/lowongan?limit=3")
+      .then((res) => {
+        if (cancelled) return;
+        setLokerPreview(Array.isArray(res?.data) ? res.data.slice(0, 3) : []);
+        setLokerTotal(typeof res?.total === "number" ? res.total : Array.isArray(res?.data) ? res.data.length : 0);
+      })
+      .catch(() => { /* ignore */ });
+    return () => { cancelled = true; };
+  }, []);
 
   // Sorting & finding upcoming / closest event
   const sortedKegiatan = useMemo(() => {
@@ -864,6 +878,80 @@ export default function MemberHomePage({ me, kegiatanList = [] }: { me: MemberId
         >
           Ajukan Izin
         </button>
+      </div>
+
+      {/* 7B. INFO LOKER TERBARU */}
+      <div className="card" style={{ padding: 16, display: "grid", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ width: 32, height: 32, borderRadius: 10, background: "linear-gradient(135deg, #4f46e5, #06b6d4)", color: "#fff", display: "grid", placeItems: "center", flexShrink: 0 }}>
+              <Briefcase size={15} />
+            </div>
+            <div>
+              <h3 style={{ fontSize: 13, fontWeight: 800, letterSpacing: "-0.02em", margin: 0 }}>
+                Info Loker Terbaru
+              </h3>
+              <div style={{ fontSize: 11, color: "var(--muted)" }}>
+                {lokerTotal > 0 ? `${lokerTotal} lowongan aktif se-Daerah` : "Ruang berbagi peluang kerja & usaha"}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => { go?.("pekerjaan"); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+            style={{ fontSize: 11, fontWeight: 800, color: "var(--primary)", padding: "4px 10px", borderRadius: 999 }}
+          >
+            Lihat Semua →
+          </button>
+        </div>
+
+        {lokerPreview.length === 0 ? (
+          <div
+            onClick={() => { go?.("pekerjaan"); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+            style={{ padding: "12px 14px", borderRadius: 12, border: "1px dashed var(--line)", background: "#f8fafc", fontSize: 12, color: "var(--muted)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
+          >
+            <span>Belum ada lowongan aktif. Punya info loker? Bagikan sekarang!</span>
+            <span style={{ color: "var(--primary)", fontWeight: 800, flexShrink: 0 }}>Buka →</span>
+          </div>
+        ) : (
+          <div style={{ display: "grid", gap: 8 }}>
+            {lokerPreview.map((lk) => {
+              const tipeLabel =
+                lk.tipe === "full_time" ? "Full Time" :
+                lk.tipe === "part_time" ? "Part Time" :
+                lk.tipe === "freelance" ? "Freelance" : "Sampingan";
+              return (
+                <div
+                  key={lk.id}
+                  onClick={() => { go?.("pekerjaan"); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: 12,
+                    border: "1px solid var(--line)",
+                    background: "#fff",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {lk.judul}
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><Building size={11} /> {lk.pemberi}</span>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><MapPin size={11} /> {lk.lokasi}</span>
+                    </div>
+                  </div>
+                  <span className="pill pill-primary" style={{ fontSize: 10, flexShrink: 0 }}>{tipeLabel}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* 8. RIWAYAT ABSENSI */}

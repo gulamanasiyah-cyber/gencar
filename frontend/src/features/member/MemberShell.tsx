@@ -7,7 +7,7 @@ export type MemberPageKey = "beranda" | "pekerjaan" | "profil" | "statistik";
 
 const NAV: { key: MemberPageKey; label: string; icon: typeof Home; id?: string }[] = [
   { key: "beranda", label: "Beranda", icon: Home },
-  { key: "pekerjaan", label: "Pekerjaan", icon: Briefcase, id: "tour-member-nav-pekerjaan" },
+  { key: "pekerjaan", label: "Loker", icon: Briefcase, id: "tour-member-nav-pekerjaan" },
   { key: "profil", label: "Profil", icon: User },
   { key: "statistik", label: "Statistik", icon: BarChart3 },
 ];

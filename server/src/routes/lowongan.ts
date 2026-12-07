@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { eq, and, sql, desc, or, like } from "drizzle-orm";
-import { lowongan, lowonganReports } from "../../../shared/schema";
+import { lowongan, lowonganReports, users } from "../../../shared/schema";
 import { getDb } from "../utils/db";
 import { requireAuth, type JWTPayload } from "../middleware/auth";
-import { lowonganCreateSchema, normalizeExpiresAtToUtc } from "../../../shared/validation";
+import { lowonganCreateSchema, lowonganUpdateSchema, normalizeExpiresAtToUtc } from "../../../shared/validation";
 
 type Env = { DB: D1Database; JWT_SECRET: string; [k: string]: unknown };
 const r = new Hono<{ Bindings: Env }>();
@@ -14,12 +14,52 @@ function isAdminRole(role: string): boolean {
   return ["admin_daerah", "admin_desa", "admin_kelompok"].includes(role);
 }
 
+// ── GET /api/lowongan/summary (untuk badge admin / counter ringkas) ──
+r.get("/summary", async (c) => {
+  const session = c.get("user" as any) as JWTPayload;
+  const db = getDb(c.env);
+  const isAdmin = isAdminRole(session.role);
+  const now = Date.now();
+
+  const rows = await db
+    .select({
+      id: lowongan.id,
+      hidden: lowongan.hidden,
+      hiddenReason: lowongan.hiddenReason,
+      reportCount: lowongan.reportCount,
+      expiresAt: lowongan.expiresAt,
+      authorId: lowongan.authorId,
+    })
+    .from(lowongan);
+
+  const nonExpired = rows.filter((item) => {
+    const expTime = Date.parse(item.expiresAt);
+    return !isNaN(expTime) && expTime >= now;
+  });
+
+  const activeCount = nonExpired.filter((i) => i.hidden === 0).length;
+  const myActiveCount = nonExpired.filter((i) => i.hidden === 0 && i.authorId === session.userId).length;
+
+  if (!isAdmin) {
+    return c.json({ activeCount, myActiveCount });
+  }
+
+  const hiddenCount = nonExpired.filter((i) => i.hidden === 1).length;
+  const reportedCount = nonExpired.filter((i) => (i.reportCount || 0) > 0 && i.hidden === 0).length;
+  const needsReviewCount = nonExpired.filter(
+    (i) => (i.hidden === 1 && i.hiddenReason === "auto_report") || (i.reportCount || 0) > 0
+  ).length;
+
+  return c.json({ activeCount, myActiveCount, hiddenCount, reportedCount, needsReviewCount });
+});
+
 // ── GET /api/lowongan ──
 r.get("/", async (c) => {
   const session = c.get("user" as any) as JWTPayload;
   const db = getDb(c.env);
   const q = (c.req.query("q") || "").trim().toLowerCase();
   const tipe = c.req.query("tipe");
+  const mine = c.req.query("mine") === "1" || c.req.query("mine") === "true";
   const page = Math.max(1, Number(c.req.query("page") || "1"));
   const limit = Math.min(50, Math.max(1, Number(c.req.query("limit") || "20")));
   const offset = (page - 1) * limit;
@@ -32,6 +72,11 @@ r.get("/", async (c) => {
   // Filter tipe
   if (tipe && ["full_time", "part_time", "freelance", "sampingan"].includes(tipe)) {
     conds.push(eq(lowongan.tipe, tipe as any));
+  }
+
+  // Filter milik sendiri
+  if (mine) {
+    conds.push(eq(lowongan.authorId, session.userId));
   }
 
   // Filter search
@@ -54,7 +99,29 @@ r.get("/", async (c) => {
   }
 
   const where = conds.length ? and(...conds) : undefined;
-  const rows = await db.select().from(lowongan).where(where).orderBy(desc(lowongan.createdAt));
+  const rows = await db
+    .select({
+      id: lowongan.id,
+      judul: lowongan.judul,
+      deskripsi: lowongan.deskripsi,
+      pemberi: lowongan.pemberi,
+      tipe: lowongan.tipe,
+      lokasi: lowongan.lokasi,
+      kontak: lowongan.kontak,
+      expiresAt: lowongan.expiresAt,
+      authorId: lowongan.authorId,
+      authorName: users.name,
+      authorRole: users.role,
+      reportCount: lowongan.reportCount,
+      hidden: lowongan.hidden,
+      hiddenReason: lowongan.hiddenReason,
+      createdAt: lowongan.createdAt,
+      updatedAt: lowongan.updatedAt,
+    })
+    .from(lowongan)
+    .leftJoin(users, eq(lowongan.authorId, users.id))
+    .where(where)
+    .orderBy(desc(lowongan.createdAt));
 
   // Temporal expiry filter: only return items where Date.parse(expiresAt) >= Date.now()
   const now = Date.now();
@@ -69,6 +136,7 @@ r.get("/", async (c) => {
   const sanitized = paginatedRows.map((row) => {
     const isOwner = row.authorId === session.userId;
     const isOwnHidden = row.hidden === 1 && isOwner && !isAdmin;
+    const isAuthorAdmin = row.authorRole ? isAdminRole(row.authorRole) : false;
 
     if (!isAdmin) {
       return {
@@ -81,6 +149,8 @@ r.get("/", async (c) => {
         kontak: row.kontak,
         expiresAt: row.expiresAt,
         authorId: row.authorId,
+        authorName: row.authorName || null,
+        isAuthorAdmin,
         hidden: row.hidden,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -91,6 +161,7 @@ r.get("/", async (c) => {
 
     return {
       ...row,
+      isAuthorAdmin,
       isOwner,
       isOwnHidden,
     };
@@ -113,27 +184,31 @@ r.post("/", async (c) => {
 
   const data = parsed.data;
 
-  // Cek batas maksimal 5 postingan aktif
-  const existingActive = await db
-    .select()
-    .from(lowongan)
-    .where(and(eq(lowongan.authorId, session.userId), eq(lowongan.hidden, 0)));
+  // Cek batas maksimal 5 postingan aktif (non-admin)
+  const isAdmin = isAdminRole(session.role);
+  if (!isAdmin) {
+    const existingActive = await db
+      .select()
+      .from(lowongan)
+      .where(and(eq(lowongan.authorId, session.userId), eq(lowongan.hidden, 0)));
 
-  const now = Date.now();
-  const activeCount = existingActive.filter((item) => {
-    const exp = Date.parse(item.expiresAt);
-    return !isNaN(exp) && exp >= now;
-  }).length;
+    const now = Date.now();
+    const activeCount = existingActive.filter((item) => {
+      const exp = Date.parse(item.expiresAt);
+      return !isNaN(exp) && exp >= now;
+    }).length;
 
-  if (activeCount >= 5) {
-    return c.json(
-      { error: "Batas maksimal 5 postingan aktif telah tercapai. Hapus atau tunggu postingan sebelumnya berakhir." },
-      429
-    );
+    if (activeCount >= 5) {
+      return c.json(
+        { error: "Batas maksimal 5 postingan aktif telah tercapai. Hapus atau tunggu postingan sebelumnya berakhir." },
+        429
+      );
+    }
   }
 
   const newId = crypto.randomUUID();
   const normalizedExpiresAt = normalizeExpiresAtToUtc(data.expiresAt);
+  const nowIso = new Date().toISOString();
 
   const newRow = {
     id: newId,
@@ -152,7 +227,78 @@ r.post("/", async (c) => {
 
   await db.insert(lowongan).values(newRow as any);
 
-  return c.json({ success: true, data: { ...newRow, isOwner: true, isOwnHidden: false } }, 201);
+  const author = await db.query.users.findFirst({ where: eq(users.id, session.userId) });
+
+  return c.json(
+    {
+      success: true,
+      data: {
+        ...newRow,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        authorName: author?.name || null,
+        isAuthorAdmin: isAdmin,
+        isOwner: true,
+        isOwnHidden: false,
+      },
+    },
+    201
+  );
+});
+
+// ── PATCH /api/lowongan/:id ──
+r.patch("/:id", async (c) => {
+  const session = c.get("user" as any) as JWTPayload;
+  const db = getDb(c.env);
+  const id = c.req.param("id");
+
+  const existing = await db.query.lowongan.findFirst({ where: eq(lowongan.id, id) });
+  if (!existing) {
+    return c.json({ error: "Lowongan tidak ditemukan" }, 404);
+  }
+
+  const isOwner = existing.authorId === session.userId;
+  const isAdmin = isAdminRole(session.role);
+  if (!isOwner && !isAdmin) {
+    return c.json({ error: "Hanya pemilik atau pengurus yang dapat mengubah postingan ini" }, 403);
+  }
+
+  const body: any = await c.req.json().catch(() => ({}));
+  const parsed = lowonganUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    const msg = parsed.error.issues[0]?.message || "Data pembaruan lowongan tidak valid";
+    return c.json({ error: msg }, 400);
+  }
+
+  const d = parsed.data;
+  const updates: Record<string, unknown> = {
+    updatedAt: sql`(datetime('now'))`,
+  };
+  if (d.judul !== undefined) updates.judul = d.judul;
+  if (d.deskripsi !== undefined) updates.deskripsi = d.deskripsi;
+  if (d.pemberi !== undefined) updates.pemberi = d.pemberi;
+  if (d.tipe !== undefined) updates.tipe = d.tipe;
+  if (d.lokasi !== undefined) updates.lokasi = d.lokasi;
+  if (d.kontak !== undefined) updates.kontak = d.kontak;
+  if (d.expiresAt !== undefined) updates.expiresAt = normalizeExpiresAtToUtc(d.expiresAt);
+
+  await db.update(lowongan).set(updates as any).where(eq(lowongan.id, id));
+
+  const updated = await db.query.lowongan.findFirst({ where: eq(lowongan.id, id) });
+  const author = updated?.authorId
+    ? await db.query.users.findFirst({ where: eq(users.id, updated.authorId) })
+    : null;
+
+  return c.json({
+    success: true,
+    data: {
+      ...updated,
+      authorName: author?.name || null,
+      isAuthorAdmin: author?.role ? isAdminRole(author.role) : false,
+      isOwner,
+      isOwnHidden: updated?.hidden === 1 && isOwner && !isAdmin,
+    },
+  });
 });
 
 // ── DELETE /api/lowongan/:id ──
