@@ -40,3 +40,25 @@ crons = ["*/15 * * * *"]
 
 # [build]
 # command = "npm run build --prefix ./frontend"
+
+# ── Environment Staging (remote preview, terpisah dari production gencar.my.id) ──
+[env.staging]
+name = "gencar-v2-staging"
+workers_dev = true
+routes = []
+
+[env.staging.vars]
+DAERAH_NAMA = "Cengkareng (Staging)"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "gencar-db-staging"
+database_id = "5027eeef-e119-4ab9-a1e5-0b52839c8a7f"
+migrations_dir = "drizzle"
+
+[[env.staging.r2_buckets]]
+binding = "R2_BUCKET"
+bucket_name = "gencar-uploads"
+
+[env.staging.triggers]
+crons = []

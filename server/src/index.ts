@@ -28,7 +28,7 @@ type Env = { DB: D1Database; KV?: KVNamespace; R2_BUCKET?: R2Bucket; JWT_SECRET:
 const app = new Hono<{ Bindings: Env }>();
 
 // Frontend SPA disajikan dari origin yang sama; cross-origin hanya untuk origin yang dikenal.
-const ALLOWED_ORIGIN = /^https:\/\/((www\.)?gencar\.my\.id|gencar-v2\.[a-z0-9-]+\.workers\.dev|gencar\.lamanin\.id)$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const ALLOWED_ORIGIN = /^https:\/\/((www\.)?gencar\.my\.id|gencar-v2(-staging)?\.[a-z0-9-]+\.workers\.dev|gencar\.lamanin\.id)$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 app.use(
   "/*",
