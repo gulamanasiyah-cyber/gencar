@@ -8,6 +8,7 @@ import { apiFetch } from "../../lib/api";
 import { Select } from "../../components/Select";
 import { type MemberIdentity, type MemberKegiatan } from "./types";
 import { startMemberTour } from "../../lib/tours/tourMember";
+import MemberPengumumanSection from "./MemberPengumumanSection";
 
 // Fix default marker icons for Vite bundling
 import iconRetinaUrl from "leaflet/dist/images/marker-icon-2x.png";
@@ -484,6 +485,9 @@ export default function MemberHomePage({ me, kegiatanList = [], go }: { me: Memb
           )}
         </div>
       </div>
+
+      {/* 1B. PAPAN PENGUMUMAN & POLLING */}
+      <MemberPengumumanSection />
 
       {/* 2. FITUR ABSEN UTAMA (Kamera Scanner QR dalam Card + Tombol Check Lokasi) */}
       <div id="tour-member-scanner" className="card" style={{ padding: 18, display: "grid", gap: 14 }}>

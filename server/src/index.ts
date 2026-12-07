@@ -18,6 +18,7 @@ import miscRoutes from "./routes/misc";
 import publicRoutes from "./routes/public";
 import cmsRoutes from "./routes/cms";
 import lowonganRoutes from "./routes/lowongan";
+import pengumumanRoutes from "./routes/pengumuman";
 import { uaBlock, rateLimitAuth, bodyLimit, hideDbErrors } from "./middleware/security";
 import { requireCsrf } from "./middleware/csrf";
 
@@ -84,6 +85,7 @@ app.route("/api/rundown", rundownRoutes);
 app.route("/api/public", publicRoutes);
 app.route("/api/cms", cmsRoutes);
 app.route("/api/lowongan", lowonganRoutes);
+app.route("/api/pengumuman", pengumumanRoutes);
 // misc hosts /api/scanner, /api/sholat, /api/upload, /api/download, /api/images, /api/dashboard/stats, /api/settings, /api/profile, /api/fcm, /api/webhook
 app.route("/api", miscRoutes);
 

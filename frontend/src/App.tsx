@@ -37,6 +37,7 @@ import {
   FileText as IcoFileText,
   FileCheck as IcoFileCheck,
   Briefcase as IcoBriefcase,
+  Megaphone as IcoMegaphone,
   Filter as IcoFilter,
   Eye as IcoEye,
   List as IcoList,
@@ -928,6 +929,7 @@ function AdminShell({
     { key: "anggota", label: "Anggota", icon: <IcoUsers /> },
     { key: "kegiatan", label: "Kegiatan", icon: <IcoCalendar /> },
     { key: "pengajuan", label: "Pengajuan", icon: <IcoFileCheck />, badge: pendingCount },
+    { key: "pengumuman", label: "Pengumuman", icon: <IcoMegaphone /> },
     { key: "loker", label: "Loker", icon: <IcoBriefcase />, badge: lokerReviewCount },
     { key: "users", label: "User", icon: <IcoShield /> },
     ...(role === "admin_daerah" ? [{ key: "wilayah", label: "Wilayah", icon: <IcoMapPin /> }] : []),
@@ -944,6 +946,7 @@ function AdminShell({
   ];
 
   const mobileMoreItems = [
+    { key: "pengumuman", label: "Pengumuman", desc: "Info resmi & polling", icon: <IcoMegaphone size={20} /> },
     { key: "loker", label: "Loker", desc: "Lowongan kerja & moderasi", icon: <IcoBriefcase size={20} /> },
     { key: "users", label: "User Admin", desc: "Kelola akun & peran", icon: <IcoShield size={20} /> },
     ...(role === "admin_daerah" ? [{ key: "wilayah", label: "Wilayah", desc: "Desa & kelompok", icon: <IcoMapPin size={20} /> }] : []),
@@ -951,7 +954,7 @@ function AdminShell({
     { key: "statistik", label: "Statistik", desc: "Data & grafik muda-mudi", icon: <IcoBarChart size={20} /> },
   ];
 
-  const moreNavKeys = ["loker", "users", "wilayah", "qr", "statistik"];
+  const moreNavKeys = ["pengumuman", "loker", "users", "wilayah", "qr", "statistik"];
   const isMoreActive = moreNavKeys.includes(page);
 
   return (
@@ -6368,6 +6371,7 @@ import CmsPage from "./features/cms/CmsPage";
 import ProfileRequestsPage from "./features/admin/ProfileRequestsPage";
 import AdminStatistikPage from "./features/admin/AdminStatistikPage";
 import KegiatanStatistikModal from "./features/admin/KegiatanStatistikModal";
+import AdminPengumumanPage from "./features/admin/AdminPengumumanPage";
 import MemberShell from "./features/member/MemberShell";
 import type { MemberPageKey } from "./features/member/MemberShell";
 import MemberHomePage from "./features/member/MemberHomePage";
@@ -6582,6 +6586,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         {effectivePage === "anggota" && <AnggotaPage role={role} />}
         {effectivePage === "kegiatan" && <KegiatanAdmin role={role} />}
         {effectivePage === "pengajuan" && <ProfileRequestsPage />}
+        {effectivePage === "pengumuman" && <AdminPengumumanPage role={role} />}
         {effectivePage === "loker" && <AdminLowonganPage />}
         {effectivePage === "users" && <UsersManage role={role} />}
         {effectivePage === "wilayah" && <WilayahPage role={role} />}

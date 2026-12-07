@@ -508,3 +508,48 @@ export type Lowongan = typeof lowongan.$inferSelect;
 export type NewLowongan = typeof lowongan.$inferInsert;
 export type LowonganReport = typeof lowonganReports.$inferSelect;
 export type NewLowonganReport = typeof lowonganReports.$inferInsert;
+
+// ── Papan Pengumuman & Polling Komunitas ──
+export const pengumuman = sqliteTable("pengumuman", {
+  id: text("id").primaryKey(),
+  tipe: text("tipe", { enum: ["pengumuman", "polling"] }).default("pengumuman").notNull(),
+  judul: text("judul").notNull(),
+  isi: text("isi").notNull(),
+  kategori: text("kategori", { enum: ["info", "penting", "kegiatan"] }).default("info").notNull(),
+  pinned: integer("pinned").default(0).notNull(),
+  desaId: integer("desa_id").references(() => desa.id, { onDelete: "cascade" }),
+  kelompokId: integer("kelompok_id").references(() => kelompok.id, { onDelete: "cascade" }),
+  pollOptions: text("poll_options"), // JSON array of { id: string, label: string }
+  pollAllowMultiple: integer("poll_allow_multiple").default(0).notNull(),
+  expiresAt: text("expires_at"),
+  authorId: text("author_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: text("created_at").default(sql`(datetime('now'))`),
+  updatedAt: text("updated_at").default(sql`(datetime('now'))`),
+}, (table) => ({
+  pinnedCreatedIdx: index("pengumuman_pinned_created_idx").on(table.pinned, table.createdAt),
+  wilayahIdx: index("pengumuman_wilayah_idx").on(table.desaId, table.kelompokId),
+}));
+
+export const pengumumanReads = sqliteTable("pengumuman_reads", {
+  id: text("id").primaryKey(),
+  pengumumanId: text("pengumuman_id").notNull().references(() => pengumuman.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  createdAt: text("created_at").default(sql`(datetime('now'))`),
+}, (table) => ({
+  pengumumanReadUniqueIdx: uniqueIndex("pengumuman_reads_unique_idx").on(table.pengumumanId, table.userId),
+  pengumumanIdIdx: index("pengumuman_reads_pengumuman_id_idx").on(table.pengumumanId),
+}));
+
+export const pengumumanVotes = sqliteTable("pengumuman_votes", {
+  id: text("id").primaryKey(),
+  pengumumanId: text("pengumuman_id").notNull().references(() => pengumuman.id, { onDelete: "cascade" }),
+  optionId: text("option_id").notNull(),
+  userId: text("user_id").notNull(),
+  createdAt: text("created_at").default(sql`(datetime('now'))`),
+}, (table) => ({
+  pengumumanVoteUniqueIdx: uniqueIndex("pengumuman_votes_unique_idx").on(table.pengumumanId, table.optionId, table.userId),
+  pengumumanIdIdx: index("pengumuman_votes_pengumuman_id_idx").on(table.pengumumanId),
+}));
+
+export type Pengumuman = typeof pengumuman.$inferSelect;
+export type NewPengumuman = typeof pengumuman.$inferInsert;
