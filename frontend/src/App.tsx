@@ -54,6 +54,7 @@ import {
   GraduationCap as IcoGraduationCap,
   Share2 as IcoShare,
   Store as IcoStore,
+  MessagesSquare as IcoMessagesSquare,
 } from "lucide-react";
 import MapPickerModal from "./components/MapPickerModal";
 import Kalender from "./components/Kalender";
@@ -933,6 +934,7 @@ function AdminShell({
     { key: "kegiatan", label: "Kegiatan", icon: <IcoCalendar /> },
     { key: "pengajuan", label: "Pengajuan", icon: <IcoFileCheck />, badge: pendingCount },
     { key: "pengumuman", label: "Pengumuman", icon: <IcoMegaphone /> },
+    { key: "komunitas", label: "Komunitas", icon: <IcoMessagesSquare /> },
     { key: "loker", label: "Loker", icon: <IcoBriefcase />, badge: lokerReviewCount },
     { key: "lapak", label: "Lapak Warga", icon: <IcoStore /> },
     { key: "users", label: "User", icon: <IcoShield /> },
@@ -951,6 +953,7 @@ function AdminShell({
 
   const mobileMoreItems = [
     { key: "pengumuman", label: "Pengumuman", desc: "Info resmi & polling", icon: <IcoMegaphone size={20} /> },
+    { key: "komunitas", label: "Komunitas", desc: "Grup WA & ajak bareng", icon: <IcoMessagesSquare size={20} /> },
     { key: "loker", label: "Loker", desc: "Lowongan kerja & moderasi", icon: <IcoBriefcase size={20} /> },
     { key: "lapak", label: "Lapak Warga", desc: "Usaha & jasa warga", icon: <IcoStore size={20} /> },
     { key: "users", label: "User Admin", desc: "Kelola akun & peran", icon: <IcoShield size={20} /> },
@@ -959,7 +962,7 @@ function AdminShell({
     { key: "statistik", label: "Statistik", desc: "Data & grafik muda-mudi", icon: <IcoBarChart size={20} /> },
   ];
 
-  const moreNavKeys = ["pengumuman", "loker", "lapak", "users", "wilayah", "qr", "statistik"];
+  const moreNavKeys = ["pengumuman", "komunitas", "loker", "lapak", "users", "wilayah", "qr", "statistik"];
   const isMoreActive = moreNavKeys.includes(page);
 
   return (
