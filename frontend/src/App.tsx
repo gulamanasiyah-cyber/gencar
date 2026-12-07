@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { sambungJudulTemplate } from "../../shared/validation";
+import {
+  sambungJudulTemplate,
+  kelasSmpEnum,
+  kelasSmaEnum,
+  pendidikanEnum,
+  normalizeJenjang,
+  usmanNeedsJurusan,
+  usmanNeedsSemester,
+  type Jenjang,
+} from "../../shared/validation";
 import { Select } from "./components/Select";
+import { ProfilePhotoPicker } from "./components/ProfilePhotoPicker";
 import { PEKERJAAN_GROUPS } from "../../shared/pekerjaan";
 import {
   ResponsiveContainer,
@@ -234,10 +244,18 @@ type Kegiatan = {
 type Member = {
   id: string;
   nama: string;
+  namaAyah?: string | null;
+  namaIbu?: string | null;
+  jenjang?: Jenjang;
   desa: string;
   kelompok: string;
   pendidikan: string;
+  kelas?: string | null;
+  namaSekolah?: string | null;
+  jurusan?: string | null;
+  semester?: string | null;
   pekerjaan?: string | null;
+  jabatan?: string | null;
   noTelp: string;
   kategoriMudaMudi: "pribumi" | "perantauan";
   domisiliAnak: string;
@@ -1321,10 +1339,18 @@ function AnggotaPage({ role: _role }: { role: AdminRole }) {
         const mapped: Member[] = unwrapped.data.map((r) => ({
           id: r.id,
           nama: r.nama,
+          namaAyah: (r as any).namaAyah ?? null,
+          namaIbu: (r as any).namaIbu ?? null,
+          jenjang: normalizeJenjang((r as any).kategori),
           desa: r.desaNama ?? "",
           kelompok: r.kelompokNama ?? "",
           pendidikan: (r.pendidikan as Member["pendidikan"]) ?? "SMA",
+          kelas: (r as any).kelas ?? null,
+          namaSekolah: (r as any).namaSekolah ?? null,
+          jurusan: (r as any).jurusan ?? null,
+          semester: (r as any).semester ?? null,
           pekerjaan: (r as any).pekerjaan ?? null,
+          jabatan: (r as any).jabatan ?? null,
           noTelp: r.noTelp ?? "",
           kategoriMudaMudi: (r.kategoriMudaMudi as Member["kategoriMudaMudi"]) ?? "pribumi",
           domisiliAnak: (r as { domisiliAnak?: string }).domisiliAnak ?? (r as { alamat?: string }).alamat ?? "",
@@ -1626,12 +1652,23 @@ function MemberDetailModal({ member, onClose, onMagicLink }: { member: Member; o
     return () => { cancel = true; };
   }, [member.id]);
 
+  const pendidikanDetail = [
+    member.pendidikan,
+    member.kelas,
+    member.jurusan ? `Jurusan ${member.jurusan}` : null,
+    member.semester ? `Semester ${member.semester}` : null,
+  ].filter(Boolean).join(" · ");
+
   const rows: { label: string; value: string }[] = [
     { label: "Nama", value: member.nama },
+    ...(member.namaAyah ? [{ label: "Nama Ayah", value: member.namaAyah }] : []),
+    ...(member.namaIbu ? [{ label: "Nama Ibu", value: member.namaIbu }] : []),
+    { label: "Jenjang", value: member.jenjang || "Generus" },
     { label: "Desa / Kelompok", value: `${member.desa} / ${member.kelompok}` },
-    { label: "Pendidikan", value: member.pendidikan },
-    { label: "Pekerjaan", value: member.pekerjaan || "—" },
-    { label: "No Telp", value: member.noTelp },
+    { label: "Pendidikan", value: pendidikanDetail || "—" },
+    ...(member.namaSekolah ? [{ label: "Nama Sekolah", value: member.namaSekolah }] : []),
+    ...(member.jenjang === "USMAN" || member.pekerjaan ? [{ label: "Pekerjaan", value: member.pekerjaan ? `${member.pekerjaan}${member.jabatan ? ` (${member.jabatan})` : ""}` : "—" }] : []),
+    { label: "No WA", value: member.noTelp },
     { label: "Kategori", value: member.kategoriMudaMudi === "pribumi" ? "Pribumi" : "Perantauan" },
     { label: "Domisili Anak", value: member.domisiliAnak },
     { label: "Status Ortu", value: member.isOrtuSama ? "Domisili ortu sama dengan anak" : "Domisili ortu berbeda" },
@@ -3003,10 +3040,32 @@ function InviteModal({ role, onClose }: { role: AdminRole; onClose: () => void }
 function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: Member) => void }) {
   const [s, setS] = useState(1);
   const [form, setForm] = useState({
-    nama: "", namaOrtu: "", tempatLahir: "", tanggalLahir: "", noTelp: "", pendidikan: "SMA" as Member["pendidikan"],
-    pekerjaan: "", jenisKelamin: "L" as "L" | "P", kategoriMudaMudi: "pribumi" as Member["kategoriMudaMudi"], asalDaerah: "",
-    domisiliAnak: "", isOrtuSama: true, domisiliOrtu: "", desa: "", kelompok: "",
+    foto: "",
+    nama: "",
+    namaAyah: "",
+    namaIbu: "",
+    tempatLahir: "",
+    tanggalLahir: "",
+    noTelp: "",
+    noTelpOrtu: "",
+    jenjang: "Generus" as Jenjang,
+    pendidikan: "SMP",
+    kelas: "Kelas 7",
+    namaSekolah: "",
+    jurusan: "",
+    semester: "",
+    pekerjaan: "",
+    jabatan: "",
+    jenisKelamin: "L" as "L" | "P",
+    kategoriMudaMudi: "pribumi" as Member["kategoriMudaMudi"],
+    asalDaerah: "",
+    domisiliAnak: "",
+    isOrtuSama: true,
+    domisiliOrtu: "",
+    desa: "",
+    kelompok: "",
   });
+  const [persetujuan, setPersetujuan] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [pekerjaanOpen, setPekerjaanOpen] = useState(false);
@@ -3048,10 +3107,56 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
     return desa ? k.desaId === desa.id : true;
   });
 
+  function handleJenjangChange(next: Jenjang) {
+    if (next === "Generus") {
+      setForm((prev) => ({
+        ...prev,
+        jenjang: "Generus",
+        pendidikan: prev.pendidikan === "SMA" ? "SMA" : "SMP",
+        kelas: prev.pendidikan === "SMA" ? "Kelas 10" : "Kelas 7",
+        semester: "",
+        pekerjaan: "",
+        jabatan: "",
+      }));
+    } else {
+      setForm((prev) => ({
+        ...prev,
+        jenjang: "USMAN",
+        pendidikan: (pendidikanEnum as readonly string[]).includes(prev.pendidikan) ? prev.pendidikan : "SMA",
+        kelas: "",
+        namaSekolah: "",
+      }));
+    }
+  }
+
+  const isGenerus = form.jenjang === "Generus";
+  const needAsal = form.kategoriMudaMudi === "perantauan" && !form.asalDaerah.trim();
+  const canNext1 =
+    form.nama.trim().length >= 2 &&
+    form.namaAyah.trim().length >= 2 &&
+    form.namaIbu.trim().length >= 2 &&
+    form.tempatLahir.trim().length >= 2 &&
+    Boolean(form.tanggalLahir) &&
+    form.noTelp.trim().length >= 10 &&
+    !needAsal;
+
+  const step2GenerusOk =
+    (form.pendidikan === "SMP" || form.pendidikan === "SMA") &&
+    Boolean(form.kelas.trim()) &&
+    form.namaSekolah.trim().length >= 2 &&
+    (form.pendidikan !== "SMA" || form.jurusan.trim().length >= 2);
+  const step2UsmanOk =
+    Boolean(form.pendidikan) &&
+    (!usmanNeedsJurusan(form.pendidikan) || form.jurusan.trim().length >= 2) &&
+    (!usmanNeedsSemester(form.pendidikan) || form.semester.trim().length >= 1) &&
+    form.pekerjaan.trim().length > 0;
+  const domisiliOk = form.domisiliAnak.trim().length >= 3 && (form.isOrtuSama || form.domisiliOrtu.trim().length >= 3);
+  const canNext2 = (isGenerus ? step2GenerusOk : step2UsmanOk) && domisiliOk;
+
   async function handleCreate() {
     if (saving) return;
-    if (!form.nama.trim() || !form.tempatLahir.trim() || !form.tanggalLahir || !form.noTelp.trim()) {
-      setSaveErr("Nama, tempat lahir, tanggal lahir, dan no telp wajib diisi.");
+    if (!form.nama.trim() || !form.namaAyah.trim() || !form.namaIbu.trim() || !form.tempatLahir.trim() || !form.tanggalLahir || !form.noTelp.trim()) {
+      setSaveErr("Nama lengkap, nama ayah, nama ibu, tempat/tanggal lahir, dan no WA wajib diisi.");
       return;
     }
     if (form.kategoriMudaMudi === "perantauan" && !form.asalDaerah.trim()) {
@@ -3060,45 +3165,41 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
     }
     if (form.domisiliAnak.trim().length < 3) { setSaveErr("Domisili anak wajib (min 3 karakter)."); return; }
     if (!form.isOrtuSama && form.domisiliOrtu.trim().length < 3) { setSaveErr("Domisili ortu wajib jika ortu beda."); return; }
+    if (!persetujuan) { setSaveErr("Persetujuan penggunaan biodata wajib dicentang."); return; }
     setSaveErr(null);
     setSaving(true);
     try {
-      // Resolve desaId/kelompokId numerik dari nama display
       let desaId: number | undefined;
       let kelompokId: number | undefined;
-      try {
-        const desaRows = await apiFetch<unknown>("/api/auth/desa").catch(() => null);
-        const arr: { id: number; nama: string }[] = Array.isArray(desaRows) ? desaRows as { id: number; nama: string }[] : (desaRows && typeof desaRows === "object" && Array.isArray((desaRows as { desa?: unknown[] }).desa) ? (desaRows as { desa: { id: number; nama: string }[] }).desa : []);
-        const hitD = arr.find((d) => d.nama.toLowerCase() === String(form.desa).toLowerCase().trim());
-        if (hitD) desaId = hitD.id;
-        if (hitD && form.kelompok) {
-          const kelRows = await apiFetch<unknown>(`/api/auth/kelompok?desaId=${hitD.id}`).catch(() => null);
-          let kelArr: { id: number; nama: string; desaId: number }[] = [];
-          if (Array.isArray(kelRows)) kelArr = kelRows as { id: number; nama: string; desaId: number }[];
-          else if (kelRows && typeof kelRows === "object" && Array.isArray((kelRows as { kelompok?: unknown[] }).kelompok)) kelArr = (kelRows as { kelompok: { id: number; nama: string; desaId: number }[] }).kelompok
-          else {
-            const allK = await apiFetch<unknown>("/api/auth/kelompok").catch(() => null);
-            if (Array.isArray(allK)) kelArr = allK as { id: number; nama: string; desaId: number }[];
-          }
-          const hitK = kelArr.find((k) => k.nama.toLowerCase() === String(form.kelompok).toLowerCase().trim() && k.desaId === hitD.id);
-          if (hitK) kelompokId = hitK.id;
-        }
-      } catch {}
-      // Fallback to defaults used by backend: desa Fajar->id maybe 1, but omit if not resolved; POST will accept desaId/kelompokId optional
+      const hitD = desaOpts.find((d) => d.nama.toLowerCase() === String(form.desa).toLowerCase().trim());
+      if (hitD) desaId = hitD.id;
+      const hitK = filteredKelompok.find((k) => k.nama.toLowerCase() === String(form.kelompok).toLowerCase().trim());
+      if (hitK) kelompokId = hitK.id;
+
       const resp = await apiFetch<{ success?: boolean; id?: string; nomorUnik?: string }>(`/api/generus`, {
         method: "POST",
         body: JSON.stringify({
+          foto: form.foto || undefined,
           nama: form.nama.trim(),
-          namaOrtu: form.namaOrtu.trim() || undefined,
+          namaAyah: form.namaAyah.trim(),
+          namaIbu: form.namaIbu.trim(),
+          namaOrtu: `${form.namaAyah.trim()} / ${form.namaIbu.trim()}`,
           tempatLahir: form.tempatLahir.trim(),
           tanggalLahir: form.tanggalLahir,
           jenisKelamin: form.jenisKelamin,
           noTelp: form.noTelp.trim(),
+          noTelpOrtu: form.noTelpOrtu.trim() || undefined,
+          kategori: form.jenjang,
           pendidikan: form.pendidikan,
-          pekerjaan: form.pekerjaan.trim() || undefined,
-          hobi: form.kategoriMudaMudi === "perantauan" ? form.asalDaerah.trim() : undefined,
-          // server expects: nama, tempatLahir, tanggalLahir, jenisKelamin, kategoriUsia, etc — map minimally
-          kategoriUsia: "Pra-remaja" as string,
+          kelas: isGenerus ? form.kelas : undefined,
+          namaSekolah: isGenerus ? form.namaSekolah.trim() : undefined,
+          jurusan: (isGenerus ? form.pendidikan === "SMA" : usmanNeedsJurusan(form.pendidikan))
+            ? form.jurusan.trim() || undefined
+            : undefined,
+          semester: !isGenerus && usmanNeedsSemester(form.pendidikan) ? form.semester.trim() || undefined : undefined,
+          pekerjaan: !isGenerus ? form.pekerjaan.trim() || undefined : undefined,
+          jabatan: !isGenerus ? form.jabatan.trim() || undefined : undefined,
+          persetujuanBiodata: persetujuan ? 1 : 0,
           kategoriMudaMudi: form.kategoriMudaMudi,
           asalDaerah: form.asalDaerah.trim() || undefined,
           domisiliAnak: form.domisiliAnak.trim(),
@@ -3112,14 +3213,24 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
       onSave({
         id: newId,
         nama: form.nama.trim(),
+        namaAyah: form.namaAyah.trim(),
+        namaIbu: form.namaIbu.trim(),
+        jenjang: form.jenjang,
         desa: form.desa,
         kelompok: form.kelompok,
         pendidikan: form.pendidikan,
-        pekerjaan: form.pekerjaan.trim() || null,
+        kelas: isGenerus ? form.kelas : null,
+        namaSekolah: isGenerus ? form.namaSekolah.trim() : null,
+        jurusan: form.jurusan.trim() || null,
+        semester: !isGenerus ? form.semester.trim() || null : null,
+        pekerjaan: !isGenerus ? form.pekerjaan.trim() || null : null,
+        jabatan: !isGenerus ? form.jabatan.trim() || null : null,
         noTelp: form.noTelp.trim(),
         kategoriMudaMudi: form.kategoriMudaMudi,
         domisiliAnak: form.domisiliAnak.trim(),
         isOrtuSama: form.isOrtuSama,
+        foto: form.foto || null,
+        jenisKelamin: form.jenisKelamin,
         status: "aktif",
       });
     } catch (e: unknown) {
@@ -3129,185 +3240,293 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
     }
   }
 
-  const canNext1 = form.nama.trim().length >= 2 && form.tempatLahir.trim() && form.tanggalLahir && form.noTelp.trim().length >= 10 && form.pekerjaan.trim().length > 0;
-  const canNext2 = form.domisiliAnak.trim().length >= 3 && (form.isOrtuSama || form.domisiliOrtu.trim().length >= 3);
-  const needAsal = form.kategoriMudaMudi === "perantauan" && !form.asalDaerah.trim();
-
   return (
-    <AdminModal title="Tambah Anggota (oleh Admin)" onClose={onClose}>
-        <div className="stepper" style={{ marginBottom: 12 }}>{[1, 2, 3].map((n) => <div key={n} className={`step-dot ${s >= n ? "on" : ""}`} />)}</div>
-        <div className="muted" style={{ marginBottom: 16 }}>Langkah {s}/3 &bull; Wajib: nama, pendidikan, pekerjaan, tanggal lahir, no telp, tempat lahir, domisili anak.</div>
+    <AdminModal title="Tambah Anggota (Biodata)" onClose={onClose}>
+      <div className="stepper" style={{ marginBottom: 12 }}>{[1, 2, 3].map((n) => <div key={n} className={`step-dot ${s >= n ? "on" : ""}`} />)}</div>
+      <div className="muted" style={{ marginBottom: 16 }}>
+        Langkah {s}/3 &bull; {s === 1 ? "Biodata Utama" : s === 2 ? (isGenerus ? "Pendidikan & Domisili (Generus)" : "Pendidikan, Pekerjaan & Domisili (USMAN)") : "Review & Persetujuan"}
+      </div>
 
-        {s === 1 && (
-          <div style={{ display: "grid", gap: 12 }}>
-            <div className="field"><label>Nama *</label><input value={form.nama} onChange={(e) => setForm({ ...form, nama: e.target.value })} placeholder="Nama lengkap" /></div>
-            <div className="field"><label>Nama Ortu</label><input value={form.namaOrtu} onChange={(e) => setForm({ ...form, namaOrtu: e.target.value })} placeholder="Nama orang tua" /></div>
-            <div className="form-grid-2">
-              <div className="field"><label>Tempat Lahir *</label><input value={form.tempatLahir} onChange={(e) => setForm({ ...form, tempatLahir: e.target.value })} /></div>
-              <div className="field"><label>Tanggal Lahir *</label><input type="date" value={form.tanggalLahir} onChange={(e) => setForm({ ...form, tanggalLahir: e.target.value })} /></div>
+      {s === 1 && (
+        <div style={{ display: "grid", gap: 12 }}>
+          <ProfilePhotoPicker value={form.foto} onChange={(v) => setForm({ ...form, foto: v })} label="Foto Profil" />
+          <div className="field"><label>Nama Lengkap *</label><input value={form.nama} onChange={(e) => setForm({ ...form, nama: e.target.value })} placeholder="Nama lengkap" /></div>
+          <div className="form-grid-2">
+            <div className="field"><label>Nama Ayah *</label><input value={form.namaAyah} onChange={(e) => setForm({ ...form, namaAyah: e.target.value })} placeholder="Nama ayah" /></div>
+            <div className="field"><label>Nama Ibu *</label><input value={form.namaIbu} onChange={(e) => setForm({ ...form, namaIbu: e.target.value })} placeholder="Nama ibu" /></div>
+          </div>
+          <div className="form-grid-2">
+            <div className="field"><label>Tempat Lahir *</label><input value={form.tempatLahir} onChange={(e) => setForm({ ...form, tempatLahir: e.target.value })} placeholder="Kota lahir" /></div>
+            <div className="field"><label>Tanggal Lahir *</label><input type="date" value={form.tanggalLahir} onChange={(e) => setForm({ ...form, tanggalLahir: e.target.value })} /></div>
+          </div>
+          <div className="form-grid-2">
+            <div className="field"><label>No WA *</label><input value={form.noTelp} onChange={(e) => setForm({ ...form, noTelp: e.target.value })} placeholder="0812..." /></div>
+            <div className="field"><label>Jenjang *</label>
+              <Select
+                value={form.jenjang}
+                onChange={(v) => handleJenjangChange(v as Jenjang)}
+                ariaLabel="Jenjang"
+                options={[
+                  { value: "Generus", label: "Generus" },
+                  { value: "USMAN", label: "USMAN" },
+                ]}
+              />
             </div>
-            <div className="form-grid-2">
-              <div className="field"><label>No Telp *</label><input value={form.noTelp} onChange={(e) => setForm({ ...form, noTelp: e.target.value })} placeholder="0812..." /></div>
-              <div className="field"><label>Pendidikan *</label>
+          </div>
+          <div className="form-grid-2">
+            <div className="field"><label>Jenis Kelamin *</label>
+              <Select
+                value={form.jenisKelamin}
+                onChange={(v) => setForm({ ...form, jenisKelamin: v as "L" | "P" })}
+                ariaLabel="Jenis kelamin"
+                options={[
+                  { value: "L", label: "Laki-laki" },
+                  { value: "P", label: "Perempuan" },
+                ]}
+              />
+            </div>
+            <div className="field"><label>Kategori *</label>
+              <Select
+                value={form.kategoriMudaMudi}
+                onChange={(v) => setForm({ ...form, kategoriMudaMudi: v as "pribumi" | "perantauan" })}
+                ariaLabel="Kategori"
+                options={[
+                  { value: "pribumi", label: "Pribumi" },
+                  { value: "perantauan", label: "Perantauan" },
+                ]}
+              />
+            </div>
+          </div>
+          {form.kategoriMudaMudi === "perantauan" && <div className="field"><label>Asal Daerah *</label><input value={form.asalDaerah} onChange={(e) => setForm({ ...form, asalDaerah: e.target.value })} placeholder="Kabupaten / kota asal" /></div>}
+          {needAsal && <div className="pill pill-amber">Asal daerah wajib jika perantauan</div>}
+          <div className="form-grid-2">
+            <div className="field"><label>Desa</label>
+              <Select
+                value={form.desa}
+                onChange={(v) => setForm({ ...form, desa: v, kelompok: "" })}
+                ariaLabel="Desa"
+                options={desaOpts.map((d) => ({ value: d.nama, label: d.nama }))}
+              />
+            </div>
+            <div className="field"><label>Kelompok</label>
+              <Select
+                value={form.kelompok}
+                onChange={(v) => setForm({ ...form, kelompok: v })}
+                ariaLabel="Kelompok"
+                options={filteredKelompok.map((k) => ({ value: k.nama, label: k.nama }))}
+              />
+            </div>
+          </div>
+          <button className="btn btn-primary" disabled={!canNext1} onClick={() => setS(2)}>
+            Lanjut: {isGenerus ? "Pendidikan & Domisili" : "Pendidikan, Pekerjaan & Domisili"}
+          </button>
+        </div>
+      )}
+
+      {s === 2 && (
+        <div style={{ display: "grid", gap: 12 }}>
+          {isGenerus ? (
+            <>
+              <div className="form-grid-2">
+                <div className="field"><label>Pendidikan Saat Ini *</label>
+                  <Select
+                    value={form.pendidikan}
+                    onChange={(v) => {
+                      const nextKelas = v === "SMP" ? "Kelas 7" : "Kelas 10";
+                      setForm({ ...form, pendidikan: v, kelas: nextKelas, jurusan: v === "SMA" ? form.jurusan : "" });
+                    }}
+                    ariaLabel="Pendidikan Saat Ini"
+                    options={[
+                      { value: "SMP", label: "SMP" },
+                      { value: "SMA", label: "SMA" },
+                    ]}
+                  />
+                </div>
+                <div className="field"><label>Kelas *</label>
+                  <Select
+                    value={form.kelas}
+                    onChange={(v) => setForm({ ...form, kelas: v })}
+                    ariaLabel="Kelas"
+                    options={(form.pendidikan === "SMP" ? kelasSmpEnum : kelasSmaEnum).map((k) => ({ value: k, label: k }))}
+                  />
+                </div>
+              </div>
+              <div className="field"><label>Nama Sekolah *</label><input value={form.namaSekolah} onChange={(e) => setForm({ ...form, namaSekolah: e.target.value })} placeholder="Nama SMP / SMA" /></div>
+              {form.pendidikan === "SMA" && (
+                <div className="field"><label>Jurusan *</label><input value={form.jurusan} onChange={(e) => setForm({ ...form, jurusan: e.target.value })} placeholder="Contoh: IPA, IPS, TKJ, Akuntansi" /></div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="field"><label>Pendidikan Terakhir *</label>
                 <Select
                   value={form.pendidikan}
-                  onChange={(v) => setForm({ ...form, pendidikan: v as any })}
-                  ariaLabel="Pendidikan"
-                  options={[
-                    { value: "SD", label: "SD" },
-                    { value: "SMP", label: "SMP" },
-                    { value: "SMA", label: "SMA" },
-                    { value: "Sedang menempuh perguruan tinggi", label: "Sedang menempuh perguruan tinggi" },
-                    { value: "Sarjana", label: "Sarjana" },
-                  ]}
+                  onChange={(v) => setForm({
+                    ...form,
+                    pendidikan: v,
+                    jurusan: usmanNeedsJurusan(v) ? form.jurusan : "",
+                    semester: usmanNeedsSemester(v) ? form.semester : "",
+                  })}
+                  ariaLabel="Pendidikan Terakhir"
+                  options={pendidikanEnum.map((p) => ({ value: p, label: p }))}
                 />
               </div>
-            </div>
-            <div className="field" style={{ position: "relative" }} ref={(el) => { if (el) pekerjaanRef.current = el; }}>
-              <label>Pekerjaan *</label>
-              <div style={{ display: "flex", gap: 0 }}>
-                <input
-                  data-pekerjaan-input
-                  value={form.pekerjaan}
-                  onChange={(e) => { setForm({ ...form, pekerjaan: e.target.value }); setPekerjaanOpen(true); setPekerjaanFreeMode(true); }}
-                  onFocus={() => setPekerjaanOpen(true)}
-                  placeholder={pekerjaanFreeMode ? "Tulis pekerjaan…" : "Ketik atau pilih…"}
-                  style={{ flex: 1, borderRadius: "12px 0 0 12px", borderRight: "none" }}
-                />
-                <button
-                  type="button"
-                  onClick={() => { setPekerjaanOpen((v) => !v); setPekerjaanFreeMode(true); }}
-                  style={{ padding: "0 10px", borderRadius: "0 12px 12px 0", border: "1px solid var(--line)", background: "#f8fafc", cursor: "pointer", display: "grid", placeItems: "center", color: "var(--muted)" }}
-                  aria-label="Tampilkan pekerjaan"
-                >
-                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                </button>
-              </div>
-              {pekerjaanOpen && (() => {
-                const q = form.pekerjaan.toLowerCase().trim();
-                const groups = PEKERJAAN_GROUPS.map((g) => ({
-                  ...g,
-                  filtered: g.items.filter((it) => !q || it.toLowerCase().includes(q)),
-                })).filter((g) => g.filtered.length > 0 || !q);
-                return (
-                  <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 100, background: "#fff", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,.08)", maxHeight: 280, overflowY: "auto", marginTop: 4 }}>
-                    {groups.length === 0 && (
-                      <div style={{ padding: "12px 14px", fontSize: 12, color: "var(--muted)" }}>Tidak ada yang cocok — lanjut ketik bebas</div>
-                    )}
-                    {groups.map((g) => (
-                      <div key={g.label}>
-                        <div style={{ padding: "6px 14px 2px", fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--muted)", background: "#f8fafc", position: "sticky", top: 0, zIndex: 1 }}>{g.label}</div>
-                        {g.filtered.map((item) => (
-                          <button
-                            key={item}
-                            type="button"
-                            onClick={() => { setForm({ ...form, pekerjaan: item }); setPekerjaanOpen(false); setPekerjaanFreeMode(false); }}
-                            style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 13, background: form.pekerjaan === item ? "#fff1e6" : "transparent", border: "none", cursor: "pointer", color: form.pekerjaan === item ? "var(--primary)" : "var(--ink)" }}
-                          >{item}</button>
-                        ))}
-                        {!q && (
-                          <button
-                            type="button"
-                            onClick={() => { setForm({ ...form, pekerjaan: "" }); setPekerjaanOpen(false); setPekerjaanFreeMode(true); setTimeout(() => { const inp = document.querySelector<HTMLInputElement>("[data-pekerjaan-input]"); inp?.focus(); }, 50); }}
-                            style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 12, fontWeight: 600, background: "transparent", border: "none", color: "var(--muted)", fontStyle: "italic" }}
-                          >+ Lainnya (ketik sendiri)…</button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
-              {pekerjaanFreeMode && form.pekerjaan.trim().length === 0 && (
-                <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>Ketik pekerjaan jika tidak ada di daftar</div>
+              {usmanNeedsJurusan(form.pendidikan) && (
+                <div className="field"><label>Jurusan *</label><input value={form.jurusan} onChange={(e) => setForm({ ...form, jurusan: e.target.value })} placeholder="Contoh: Teknik Informatika, Manajemen, IPA" /></div>
               )}
-            </div>
-            <div className="form-grid-2">
-              <div className="field"><label>Jenis Kelamin *</label>
-                <Select
-                  value={form.jenisKelamin}
-                  onChange={(v) => setForm({ ...form, jenisKelamin: v as "L" | "P" })}
-                  ariaLabel="Jenis kelamin"
-                  options={[
-                    { value: "L", label: "Laki-laki" },
-                    { value: "P", label: "Perempuan" },
-                  ]}
-                />
+              {usmanNeedsSemester(form.pendidikan) && (
+                <div className="field"><label>Semester Saat Ini *</label>
+                  <Select
+                    value={form.semester}
+                    onChange={(v) => setForm({ ...form, semester: v })}
+                    ariaLabel="Semester Saat Ini"
+                    options={Array.from({ length: 14 }, (_, i) => ({ value: String(i + 1), label: `Semester ${i + 1}` }))}
+                  />
+                </div>
+              )}
+              <div className="field" style={{ position: "relative" }} ref={(el) => { if (el) pekerjaanRef.current = el; }}>
+                <label>Pekerjaan *</label>
+                <div style={{ display: "flex", gap: 0 }}>
+                  <input
+                    data-pekerjaan-input
+                    value={form.pekerjaan}
+                    onChange={(e) => { setForm({ ...form, pekerjaan: e.target.value }); setPekerjaanOpen(true); setPekerjaanFreeMode(true); }}
+                    onFocus={() => setPekerjaanOpen(true)}
+                    placeholder={pekerjaanFreeMode ? "Tulis pekerjaan…" : "Ketik atau pilih…"}
+                    style={{ flex: 1, borderRadius: "12px 0 0 12px", borderRight: "none" }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => { setPekerjaanOpen((v) => !v); setPekerjaanFreeMode(true); }}
+                    style={{ padding: "0 10px", borderRadius: "0 12px 12px 0", border: "1px solid var(--line)", background: "#f8fafc", cursor: "pointer", display: "grid", placeItems: "center", color: "var(--muted)" }}
+                    aria-label="Tampilkan pekerjaan"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  </button>
+                </div>
+                {pekerjaanOpen && (() => {
+                  const q = form.pekerjaan.toLowerCase().trim();
+                  const groups = PEKERJAAN_GROUPS.map((g) => ({
+                    ...g,
+                    filtered: g.items.filter((it) => !q || it.toLowerCase().includes(q)),
+                  })).filter((g) => g.filtered.length > 0 || !q);
+                  return (
+                    <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 100, background: "#fff", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,.08)", maxHeight: 280, overflowY: "auto", marginTop: 4 }}>
+                      {groups.length === 0 && (
+                        <div style={{ padding: "12px 14px", fontSize: 12, color: "var(--muted)" }}>Tidak ada yang cocok — lanjut ketik bebas</div>
+                      )}
+                      {groups.map((g) => (
+                        <div key={g.label}>
+                          <div style={{ padding: "6px 14px 2px", fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--muted)", background: "#f8fafc", position: "sticky", top: 0, zIndex: 1 }}>{g.label}</div>
+                          {g.filtered.map((item) => (
+                            <button
+                              key={item}
+                              type="button"
+                              onClick={() => { setForm({ ...form, pekerjaan: item }); setPekerjaanOpen(false); setPekerjaanFreeMode(false); }}
+                              style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 13, background: form.pekerjaan === item ? "#fff1e6" : "transparent", border: "none", cursor: "pointer", color: form.pekerjaan === item ? "var(--primary)" : "var(--ink)" }}
+                            >{item}</button>
+                          ))}
+                          {!q && (
+                            <button
+                              type="button"
+                              onClick={() => { setForm({ ...form, pekerjaan: "" }); setPekerjaanOpen(false); setPekerjaanFreeMode(true); setTimeout(() => { const inp = document.querySelector<HTMLInputElement>("[data-pekerjaan-input]"); inp?.focus(); }, 50); }}
+                              style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 12, fontWeight: 600, background: "transparent", border: "none", color: "var(--muted)", fontStyle: "italic" }}
+                            >+ Lainnya (ketik sendiri)…</button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
-              <div className="field"><label>Kategori *</label>
-                <Select
-                  value={form.kategoriMudaMudi}
-                  onChange={(v) => setForm({ ...form, kategoriMudaMudi: v as any })}
-                  ariaLabel="Kategori"
-                  options={[
-                    { value: "pribumi", label: "Pribumi" },
-                    { value: "perantauan", label: "Perantauan" },
-                  ]}
-                />
-              </div>
-            </div>
-            {form.kategoriMudaMudi === "perantauan" && <div className="field"><label>Asal Daerah *</label><input value={form.asalDaerah} onChange={(e) => setForm({ ...form, asalDaerah: e.target.value })} placeholder="Kabupaten / kota asal" /></div>}
-            {needAsal && <div className="pill pill-amber">Asal daerah wajib jika perantauan</div>}
-            {pekerjaanFreeMode && form.pekerjaan.trim().length === 0 && <div className="pill pill-amber">Tulis nama pekerjaan</div>}
-            <div className="form-grid-2">
-              <div className="field"><label>Desa</label>
-                <Select
-                  value={form.desa}
-                  onChange={(v) => setForm({ ...form, desa: v, kelompok: "" })}
-                  ariaLabel="Desa"
-                  options={desaOpts.map((d) => ({ value: d.nama, label: d.nama }))}
-                />
-              </div>
-              <div className="field"><label>Kelompok</label>
-                <Select
-                  value={form.kelompok}
-                  onChange={(v) => setForm({ ...form, kelompok: v })}
-                  ariaLabel="Kelompok"
-                  options={filteredKelompok.map((k) => ({ value: k.nama, label: k.nama }))}
-                />
-              </div>
-            </div>
-            <button className="btn btn-primary" disabled={!canNext1 || needAsal} onClick={() => setS(2)}>Lanjut: Domisili</button>
-          </div>
-        )}
+              <div className="field"><label>Jabatan (opsional)</label><input value={form.jabatan} onChange={(e) => setForm({ ...form, jabatan: e.target.value })} placeholder="Contoh: Staff IT, Supervisor, Pemilik Usaha" /></div>
+            </>
+          )}
 
-        {s === 2 && (
-          <div style={{ display: "grid", gap: 12 }}>
-            <div className="field"><label>Domisili Anak *</label><textarea rows={2} value={form.domisiliAnak} onChange={(e) => setForm({ ...form, domisiliAnak: e.target.value })} placeholder="Alamat domisili anak saat ini" /></div>
+          <div style={{ borderTop: "1px solid var(--line, #e2e8f0)", paddingTop: 10, display: "grid", gap: 10 }}>
+            <div className="field"><label>Domisili Tempat Tinggal *</label><textarea rows={2} value={form.domisiliAnak} onChange={(e) => setForm({ ...form, domisiliAnak: e.target.value })} placeholder="Alamat domisili saat ini" /></div>
             <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontWeight: 700 }}>
               <input type="checkbox" checked={form.isOrtuSama} onChange={(e) => setForm({ ...form, isOrtuSama: e.target.checked })} />
-              Domisili ortu sama dengan anak
+              Domisili ortu sama dengan tempat tinggal
             </label>
             {!form.isOrtuSama && <div className="field"><label>Domisili Ortu *</label><textarea rows={2} value={form.domisiliOrtu} onChange={(e) => setForm({ ...form, domisiliOrtu: e.target.value })} placeholder="Alamat ortu jika berbeda" /></div>}
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setS(1)}>Kembali</button>
-              <button className="btn btn-primary" style={{ flex: 1 }} disabled={!canNext2} onClick={() => setS(3)}>Lanjut: Ringkas</button>
-            </div>
+            <div className="field"><label>No WA Ortu (opsional)</label><input value={form.noTelpOrtu} onChange={(e) => setForm({ ...form, noTelpOrtu: e.target.value })} placeholder="0812..." /></div>
           </div>
-        )}
 
-        {s === 3 && (
-          <div style={{ display: "grid", gap: 12 }}>
-            <div className="card" style={{ background: "var(--bg)" }}>
-              <div style={{ fontWeight: 700 }}>{form.nama || "(nama)"} &bull; {form.pendidikan} &bull; {form.jenisKelamin}</div>
-              <div className="muted">{form.tempatLahir} &bull; {form.tanggalLahir} &bull; {form.noTelp}</div>
-              <div className="muted">{form.pekerjaan} &bull; {form.kategoriMudaMudi}{form.asalDaerah ? ` &bull; asal ${form.asalDaerah}` : ""} &bull; {form.desa}/{form.kelompok}</div>
-              <div className="muted">Domisili anak: {form.domisiliAnak || "-"} {form.isOrtuSama ? "(ortu sama)" : `&bull; ortu: ${form.domisiliOrtu || "-"}`}</div>
-            </div>
-            <p className="muted">Shift JSON fleksibel &amp; status ortu jamaah. P1 (kolom D1 sudah siap, UI hide).</p>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setS(2)}>Kembali</button>
-              {saveErr && <div style={{ fontSize: 12, color: "#991b1b", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "8px 10px" }}>{saveErr}</div>}
-              <button
-                className="btn btn-primary"
-                style={{ flex: 1 }}
-                disabled={saving}
-                onClick={() => void handleCreate()}
-              >
-                {saving ? "Menyimpan…" : "Simpan & buat QR"}
-              </button>
-            </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setS(1)}>Kembali</button>
+            <button className="btn btn-primary" style={{ flex: 1 }} disabled={!canNext2} onClick={() => setS(3)}>Lanjut: Review</button>
           </div>
-        )}
+        </div>
+      )}
+
+      {s === 3 && (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div className="card" style={{ background: "var(--bg)", display: "grid", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              {form.foto ? (
+                <img src={form.foto} alt={form.nama} style={{ width: 44, height: 44, borderRadius: "50%", objectFit: "cover" }} />
+              ) : (
+                <div className="avatar" style={{ width: 44, height: 44 }}>{(form.nama || "A").slice(0, 2).toUpperCase()}</div>
+              )}
+              <div>
+                <div style={{ fontWeight: 800 }}>{form.nama || "(nama)"}</div>
+                <div className="muted" style={{ fontSize: 12 }}>{form.jenjang} &bull; {form.jenisKelamin === "L" ? "Laki-laki" : "Perempuan"} &bull; {form.kategoriMudaMudi}{form.asalDaerah ? ` (${form.asalDaerah})` : ""}</div>
+              </div>
+            </div>
+            <div className="muted" style={{ fontSize: 12 }}>Ayah: {form.namaAyah} &bull; Ibu: {form.namaIbu}</div>
+            <div className="muted" style={{ fontSize: 12 }}>{form.tempatLahir}, {form.tanggalLahir} &bull; WA: {form.noTelp}</div>
+            <div className="muted" style={{ fontSize: 12 }}>Wilayah: {form.desa} / {form.kelompok}</div>
+            {isGenerus ? (
+              <div className="muted" style={{ fontSize: 12 }}>
+                Pendidikan: {form.pendidikan} ({form.kelas}){form.pendidikan === "SMA" && form.jurusan ? ` · ${form.jurusan}` : ""} &bull; {form.namaSekolah}
+              </div>
+            ) : (
+              <>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  Pendidikan: {form.pendidikan}
+                  {usmanNeedsJurusan(form.pendidikan) && form.jurusan ? ` · Jurusan ${form.jurusan}` : ""}
+                  {usmanNeedsSemester(form.pendidikan) && form.semester ? ` · Semester ${form.semester}` : ""}
+                </div>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  Pekerjaan: {form.pekerjaan}{form.jabatan ? ` (${form.jabatan})` : ""}
+                </div>
+              </>
+            )}
+            <div className="muted" style={{ fontSize: 12 }}>Domisili: {form.domisiliAnak || "-"} {form.isOrtuSama ? "(ortu sama)" : `· ortu: ${form.domisiliOrtu || "-"}`}</div>
+          </div>
+
+          <label style={{
+            display: "flex",
+            gap: 10,
+            alignItems: "flex-start",
+            fontSize: 13,
+            fontWeight: 600,
+            cursor: "pointer",
+            padding: "10px 12px",
+            borderRadius: 12,
+            border: persetujuan ? "1.5px solid #16a34a" : "1.5px solid var(--line, #e2e8f0)",
+            background: persetujuan ? "#f0fdf4" : "#ffffff",
+            lineHeight: 1.4,
+          }}>
+            <input type="checkbox" checked={persetujuan} onChange={(e) => setPersetujuan(e.target.checked)} style={{ marginTop: 2, accentColor: "var(--primary)" }} />
+            <span>Saya menyetujui penggunaan biodata saya untuk kelancaran kegiatan di dalam jama'ah.</span>
+          </label>
+
+          {saveErr && <div style={{ fontSize: 12, color: "#991b1b", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "8px 10px" }}>{saveErr}</div>}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setS(2)}>Kembali</button>
+            <button
+              className="btn btn-primary"
+              style={{ flex: 1 }}
+              disabled={saving || !persetujuan}
+              onClick={() => void handleCreate()}
+            >
+              {saving ? "Menyimpan…" : "SUBMIT"}
+            </button>
+          </div>
+        </div>
+      )}
     </AdminModal>
   );
 }
@@ -3367,14 +3586,22 @@ function DeleteKegiatanModal({ kegiatan, onClose, onDeleted }: { kegiatan: Kegia
 
 function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState({
+    foto: member.foto || "",
     nama: member.nama,
-    namaOrtu: "",
+    namaAyah: member.namaAyah || "",
+    namaIbu: member.namaIbu || "",
     tempatLahir: "",
     tanggalLahir: "",
     noTelp: member.noTelp,
     noTelpOrtu: "",
+    jenjang: (member.jenjang || "Generus") as Jenjang,
     pendidikan: member.pendidikan,
+    kelas: member.kelas || "Kelas 7",
+    namaSekolah: member.namaSekolah || "",
+    jurusan: member.jurusan || "",
+    semester: member.semester || "",
     pekerjaan: member.pekerjaan || "",
+    jabatan: member.jabatan || "",
     jenisKelamin: (member.jenisKelamin || "L") as "L" | "P",
     kategoriMudaMudi: (member.kategoriMudaMudi || "pribumi") as "pribumi" | "perantauan",
     asalDaerah: "",
@@ -3412,16 +3639,25 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
     }).catch(() => {});
     void apiFetch<any>(`/api/generus/${member.id}`).then((d) => {
       if (!d) return;
+      const resolvedJenjang = normalizeJenjang(d.kategori);
       setForm((prev) => ({
         ...prev,
+        foto: d.foto ?? prev.foto,
         nama: d.nama ?? prev.nama,
-        namaOrtu: d.namaOrtu ?? "",
+        namaAyah: d.namaAyah ?? "",
+        namaIbu: d.namaIbu ?? "",
         tempatLahir: d.tempatLahir ?? "",
         tanggalLahir: d.tanggalLahir ?? "",
         noTelp: d.noTelp ?? prev.noTelp,
         noTelpOrtu: d.noTelpOrtu ?? "",
+        jenjang: resolvedJenjang,
         pendidikan: d.pendidikan ?? prev.pendidikan,
+        kelas: d.kelas ?? (d.pendidikan === "SMA" ? "Kelas 10" : "Kelas 7"),
+        namaSekolah: d.namaSekolah ?? "",
+        jurusan: d.jurusan ?? "",
+        semester: d.semester ?? "",
         pekerjaan: d.pekerjaan ?? prev.pekerjaan,
+        jabatan: d.jabatan ?? "",
         jenisKelamin: d.jenisKelamin === "P" ? "P" : "L",
         kategoriMudaMudi: d.kategoriMudaMudi === "perantauan" ? "perantauan" : "pribumi",
         asalDaerah: d.asalDaerah ?? "",
@@ -3435,6 +3671,28 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
     }).catch(() => {});
   }, [member.id]);
 
+  function handleJenjangChange(next: Jenjang) {
+    if (next === "Generus") {
+      setForm((prev) => ({
+        ...prev,
+        jenjang: "Generus",
+        pendidikan: prev.pendidikan === "SMA" ? "SMA" : "SMP",
+        kelas: prev.pendidikan === "SMA" ? "Kelas 10" : "Kelas 7",
+        semester: "",
+      }));
+    } else {
+      setForm((prev) => ({
+        ...prev,
+        jenjang: "USMAN",
+        pendidikan: (pendidikanEnum as readonly string[]).includes(prev.pendidikan) ? prev.pendidikan : "SMA",
+        kelas: "",
+        namaSekolah: "",
+      }));
+    }
+  }
+
+  const isGenerus = form.jenjang === "Generus";
+
   async function handleSave() {
     if (saving) return;
     if (!form.nama.trim()) { setSaveErr("Nama wajib diisi."); return; }
@@ -3445,17 +3703,29 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
     setSaveErr(null);
     setSaving(true);
     try {
-      const body: Record<string, unknown> = { nama: form.nama.trim() };
+      const body: Record<string, unknown> = {
+        nama: form.nama.trim(),
+        foto: form.foto || null,
+        namaAyah: form.namaAyah.trim() || null,
+        namaIbu: form.namaIbu.trim() || null,
+        kategori: form.jenjang,
+        pendidikan: form.pendidikan,
+        kelas: isGenerus ? form.kelas || null : null,
+        namaSekolah: isGenerus ? form.namaSekolah.trim() || null : null,
+        jurusan: (isGenerus ? form.pendidikan === "SMA" : usmanNeedsJurusan(form.pendidikan))
+          ? form.jurusan.trim() || null
+          : null,
+        semester: !isGenerus && usmanNeedsSemester(form.pendidikan) ? form.semester.trim() || null : null,
+        pekerjaan: !isGenerus ? form.pekerjaan.trim() || null : null,
+        jabatan: !isGenerus ? form.jabatan.trim() || null : null,
+      };
       if (form.tempatLahir) body.tempatLahir = form.tempatLahir.trim();
       if (form.tanggalLahir) body.tanggalLahir = form.tanggalLahir;
       if (form.noTelp) body.noTelp = form.noTelp.trim();
-      if (form.pendidikan) body.pendidikan = form.pendidikan;
-      if (form.pekerjaan) body.pekerjaan = form.pekerjaan.trim();
       if (form.jenisKelamin) body.jenisKelamin = form.jenisKelamin;
       if (form.domisiliAnak) body.domisiliAnak = form.domisiliAnak.trim();
       if (form.kategoriMudaMudi) body.kategoriMudaMudi = form.kategoriMudaMudi;
       if (form.asalDaerah) body.asalDaerah = form.asalDaerah.trim();
-      if (form.namaOrtu) body.namaOrtu = form.namaOrtu.trim();
       if (form.noTelpOrtu) body.noTelpOrtu = form.noTelpOrtu.trim();
       if (!form.isOrtuSama && form.domisiliOrtu) body.domisiliOrtu = form.domisiliOrtu.trim();
       if (form.statusNikah) body.statusNikah = form.statusNikah;
@@ -3477,10 +3747,21 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
   return (
     <AdminModal title="Edit Anggota" onClose={onClose}>
       <div style={{ display: "grid", gap: 12 }}>
-        <div className="field"><label>Nama</label><input value={form.nama} onChange={(e) => setForm({ ...form, nama: e.target.value })} /></div>
+        <ProfilePhotoPicker value={form.foto} onChange={(v) => setForm({ ...form, foto: v })} label="Foto Profil" />
+        <div className="field"><label>Nama Lengkap</label><input value={form.nama} onChange={(e) => setForm({ ...form, nama: e.target.value })} /></div>
+        <div className="form-grid-2">
+          <div className="field"><label>Nama Ayah</label><input value={form.namaAyah} onChange={(e) => setForm({ ...form, namaAyah: e.target.value })} /></div>
+          <div className="field"><label>Nama Ibu</label><input value={form.namaIbu} onChange={(e) => setForm({ ...form, namaIbu: e.target.value })} /></div>
+        </div>
         <div className="form-grid-2">
           <div className="field"><label>Tempat Lahir</label><input value={form.tempatLahir} onChange={(e) => setForm({ ...form, tempatLahir: e.target.value })} /></div>
           <div className="field"><label>Tanggal Lahir</label><input type="date" value={form.tanggalLahir} onChange={(e) => setForm({ ...form, tanggalLahir: e.target.value })} /></div>
+        </div>
+        <div className="form-grid-2">
+          <div className="field"><label>No WA</label><input value={form.noTelp} onChange={(e) => setForm({ ...form, noTelp: e.target.value })} /></div>
+          <div className="field"><label>Jenjang</label>
+            <Select value={form.jenjang} onChange={(v) => handleJenjangChange(v as Jenjang)} options={[{ value: "Generus", label: "Generus" }, { value: "USMAN", label: "USMAN" }]} ariaLabel="Jenjang" />
+          </div>
         </div>
         <div className="form-grid-2">
           <div className="field"><label>Jenis Kelamin</label>
@@ -3490,71 +3771,114 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
             <Select value={form.statusNikah} onChange={(v) => setForm({ ...form, statusNikah: v as "Belum Menikah" | "Menikah" })} options={[{ value: "Belum Menikah", label: "Belum Menikah" }, { value: "Menikah", label: "Menikah" }]} ariaLabel="Status Nikah" />
           </div>
         </div>
-        <div className="form-grid-2">
-          <div className="field"><label>No Telp</label><input value={form.noTelp} onChange={(e) => setForm({ ...form, noTelp: e.target.value })} /></div>
-          <div className="field"><label>No Telp Ortu</label><input value={form.noTelpOrtu} onChange={(e) => setForm({ ...form, noTelpOrtu: e.target.value })} /></div>
-        </div>
-        <div className="form-grid-2">
-          <div className="field"><label>Nama Ortu</label><input value={form.namaOrtu} onChange={(e) => setForm({ ...form, namaOrtu: e.target.value })} /></div>
-          <div className="field"><label>Pendidikan</label>
-            <Select value={form.pendidikan} onChange={(v) => setForm({ ...form, pendidikan: v })} options={["SD", "SMP", "SMA", "Sedang menempuh perguruan tinggi", "Sarjana"].map((o) => ({ value: o, label: o }))} ariaLabel="Pendidikan" />
-          </div>
-        </div>
-        <div className="field" style={{ position: "relative" }} ref={(el) => { if (el) pekerjaanRef.current = el; }}>
-          <label>Pekerjaan</label>
-          <div style={{ display: "flex", gap: 0 }}>
-            <input
-              data-pekerjaan-input
-              value={form.pekerjaan}
-              onChange={(e) => { setForm({ ...form, pekerjaan: e.target.value }); setPekerjaanOpen(true); setPekerjaanFreeMode(true); }}
-              onFocus={() => setPekerjaanOpen(true)}
-              placeholder={pekerjaanFreeMode ? "Tulis pekerjaan…" : "Ketik atau pilih…"}
-              style={{ flex: 1, borderRadius: "12px 0 0 12px", borderRight: "none" }}
-            />
-            <button
-              type="button"
-              onClick={() => { setPekerjaanOpen((v) => !v); setPekerjaanFreeMode(true); }}
-              style={{ padding: "0 10px", borderRadius: "0 12px 12px 0", border: "1px solid var(--line)", background: "#f8fafc", cursor: "pointer", display: "grid", placeItems: "center", color: "var(--muted)" }}
-              aria-label="Tampilkan pekerjaan"
-            >
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            </button>
-          </div>
-          {pekerjaanOpen && (() => {
-            const q = form.pekerjaan.toLowerCase().trim();
-            const groups = PEKERJAAN_GROUPS.map((g) => ({
-              ...g,
-              filtered: g.items.filter((it) => !q || it.toLowerCase().includes(q)),
-            })).filter((g) => g.filtered.length > 0 || !q);
-            return (
-              <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 100, background: "#fff", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,.08)", maxHeight: 280, overflowY: "auto", marginTop: 4 }}>
-                {groups.length === 0 && (
-                  <div style={{ padding: "12px 14px", fontSize: 12, color: "var(--muted)" }}>Tidak ada yang cocok — lanjut ketik bebas</div>
-                )}
-                {groups.map((g) => (
-                  <div key={g.label}>
-                    <div style={{ padding: "6px 14px 2px", fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--muted)", background: "#f8fafc", position: "sticky", top: 0, zIndex: 1 }}>{g.label}</div>
-                    {g.filtered.map((item) => (
-                      <button
-                        key={item}
-                        type="button"
-                        onClick={() => { setForm({ ...form, pekerjaan: item }); setPekerjaanOpen(false); setPekerjaanFreeMode(false); }}
-                        style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 13, background: form.pekerjaan === item ? "#fff1e6" : "transparent", border: "none", cursor: "pointer", color: form.pekerjaan === item ? "var(--primary)" : "var(--ink)" }}
-                      >{item}</button>
-                    ))}
-                    {!q && (
-                      <button
-                        type="button"
-                        onClick={() => { setForm({ ...form, pekerjaan: "" }); setPekerjaanOpen(false); setPekerjaanFreeMode(true); setTimeout(() => { const inp = document.querySelector<HTMLInputElement>("[data-pekerjaan-input]"); inp?.focus(); }, 50); }}
-                        style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 12, fontWeight: 600, background: "transparent", border: "none", color: "var(--muted)", fontStyle: "italic" }}
-                      >+ Lainnya (ketik sendiri)…</button>
-                    )}
-                  </div>
-                ))}
+
+        {isGenerus ? (
+          <>
+            <div className="form-grid-2">
+              <div className="field"><label>Pendidikan Saat Ini</label>
+                <Select
+                  value={form.pendidikan}
+                  onChange={(v) => setForm({ ...form, pendidikan: v, kelas: v === "SMP" ? "Kelas 7" : "Kelas 10", jurusan: v === "SMA" ? form.jurusan : "" })}
+                  options={[{ value: "SMP", label: "SMP" }, { value: "SMA", label: "SMA" }]}
+                  ariaLabel="Pendidikan Saat Ini"
+                />
               </div>
-            );
-          })()}
-        </div>
+              <div className="field"><label>Kelas</label>
+                <Select
+                  value={form.kelas}
+                  onChange={(v) => setForm({ ...form, kelas: v })}
+                  options={(form.pendidikan === "SMP" ? kelasSmpEnum : kelasSmaEnum).map((k) => ({ value: k, label: k }))}
+                  ariaLabel="Kelas"
+                />
+              </div>
+            </div>
+            <div className="field"><label>Nama Sekolah</label><input value={form.namaSekolah} onChange={(e) => setForm({ ...form, namaSekolah: e.target.value })} /></div>
+            {form.pendidikan === "SMA" && (
+              <div className="field"><label>Jurusan</label><input value={form.jurusan} onChange={(e) => setForm({ ...form, jurusan: e.target.value })} /></div>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="field"><label>Pendidikan Terakhir</label>
+              <Select
+                value={form.pendidikan}
+                onChange={(v) => setForm({ ...form, pendidikan: v, jurusan: usmanNeedsJurusan(v) ? form.jurusan : "", semester: usmanNeedsSemester(v) ? form.semester : "" })}
+                options={pendidikanEnum.map((o) => ({ value: o, label: o }))}
+                ariaLabel="Pendidikan Terakhir"
+              />
+            </div>
+            {usmanNeedsJurusan(form.pendidikan) && (
+              <div className="field"><label>Jurusan</label><input value={form.jurusan} onChange={(e) => setForm({ ...form, jurusan: e.target.value })} /></div>
+            )}
+            {usmanNeedsSemester(form.pendidikan) && (
+              <div className="field"><label>Semester Saat Ini</label>
+                <Select
+                  value={form.semester}
+                  onChange={(v) => setForm({ ...form, semester: v })}
+                  options={Array.from({ length: 14 }, (_, i) => ({ value: String(i + 1), label: `Semester ${i + 1}` }))}
+                  ariaLabel="Semester Saat Ini"
+                />
+              </div>
+            )}
+            <div className="field" style={{ position: "relative" }} ref={(el) => { if (el) pekerjaanRef.current = el; }}>
+              <label>Pekerjaan</label>
+              <div style={{ display: "flex", gap: 0 }}>
+                <input
+                  data-pekerjaan-input
+                  value={form.pekerjaan}
+                  onChange={(e) => { setForm({ ...form, pekerjaan: e.target.value }); setPekerjaanOpen(true); setPekerjaanFreeMode(true); }}
+                  onFocus={() => setPekerjaanOpen(true)}
+                  placeholder={pekerjaanFreeMode ? "Tulis pekerjaan…" : "Ketik atau pilih…"}
+                  style={{ flex: 1, borderRadius: "12px 0 0 12px", borderRight: "none" }}
+                />
+                <button
+                  type="button"
+                  onClick={() => { setPekerjaanOpen((v) => !v); setPekerjaanFreeMode(true); }}
+                  style={{ padding: "0 10px", borderRadius: "0 12px 12px 0", border: "1px solid var(--line)", background: "#f8fafc", cursor: "pointer", display: "grid", placeItems: "center", color: "var(--muted)" }}
+                  aria-label="Tampilkan pekerjaan"
+                >
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                </button>
+              </div>
+              {pekerjaanOpen && (() => {
+                const q = form.pekerjaan.toLowerCase().trim();
+                const groups = PEKERJAAN_GROUPS.map((g) => ({
+                  ...g,
+                  filtered: g.items.filter((it) => !q || it.toLowerCase().includes(q)),
+                })).filter((g) => g.filtered.length > 0 || !q);
+                return (
+                  <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 100, background: "#fff", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,.08)", maxHeight: 280, overflowY: "auto", marginTop: 4 }}>
+                    {groups.length === 0 && (
+                      <div style={{ padding: "12px 14px", fontSize: 12, color: "var(--muted)" }}>Tidak ada yang cocok — lanjut ketik bebas</div>
+                    )}
+                    {groups.map((g) => (
+                      <div key={g.label}>
+                        <div style={{ padding: "6px 14px 2px", fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--muted)", background: "#f8fafc", position: "sticky", top: 0, zIndex: 1 }}>{g.label}</div>
+                        {g.filtered.map((item) => (
+                          <button
+                            key={item}
+                            type="button"
+                            onClick={() => { setForm({ ...form, pekerjaan: item }); setPekerjaanOpen(false); setPekerjaanFreeMode(false); }}
+                            style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 13, background: form.pekerjaan === item ? "#fff1e6" : "transparent", border: "none", cursor: "pointer", color: form.pekerjaan === item ? "var(--primary)" : "var(--ink)" }}
+                          >{item}</button>
+                        ))}
+                        {!q && (
+                          <button
+                            type="button"
+                            onClick={() => { setForm({ ...form, pekerjaan: "" }); setPekerjaanOpen(false); setPekerjaanFreeMode(true); setTimeout(() => { const inp = document.querySelector<HTMLInputElement>("[data-pekerjaan-input]"); inp?.focus(); }, 50); }}
+                            style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 12, fontWeight: 600, background: "transparent", border: "none", color: "var(--muted)", fontStyle: "italic" }}
+                          >+ Lainnya (ketik sendiri)…</button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+            <div className="field"><label>Jabatan (opsional)</label><input value={form.jabatan} onChange={(e) => setForm({ ...form, jabatan: e.target.value })} /></div>
+          </>
+        )}
+        <div className="field"><label>No WA Ortu</label><input value={form.noTelpOrtu} onChange={(e) => setForm({ ...form, noTelpOrtu: e.target.value })} /></div>
         <div className="form-grid-2">
           <div className="field"><label>Kategori Muda-Mudi</label>
             <Select value={form.kategoriMudaMudi} onChange={(v) => setForm({ ...form, kategoriMudaMudi: v as any })} options={[{ value: "pribumi", label: "Pribumi" }, { value: "perantauan", label: "Perantauan" }]} ariaLabel="Kategori Muda-Mudi" />

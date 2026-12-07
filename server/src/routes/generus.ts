@@ -80,7 +80,7 @@ r.get("/", async (c) => {
     desaId: generus.desaId, kelompokId: generus.kelompokId, desaNama: desa.nama, kelompokNama: kelompok.nama, foto: generus.foto, avatarId: generus.avatarId, instagram: generus.instagram,
     tanggalLahir: generus.tanggalLahir, tempatLahir: generus.tempatLahir, kategoriUsia: generus.kategoriUsia, kategori: generus.kategori, jenisKelamin: generus.jenisKelamin,
     kategoriMudaMudi: generus.kategoriMudaMudi, asalDaerah: generus.asalDaerah, domisiliAnak: generus.domisiliAnak, domisiliOrtu: generus.domisiliOrtu, isDomisiliOrtuSama: generus.isDomisiliOrtuSama, hobi: generus.hobi, hobiDetail: generus.hobiDetail,
-    noTelp: canSeePrivateData ? generus.noTelp : sql`NULL`, namaOrtu: canSeePrivateData ? generus.namaOrtu : sql`NULL`, alamat: generus.alamat, pendidikan: generus.pendidikan, pekerjaan: generus.pekerjaan, statusNikah: generus.statusNikah, suku: generus.suku, makananMinumanFavorit: generus.makananMinumanFavorit, kriteriaPasangan: generus.kriteriaPasangan, createdAt: generus.createdAt,
+    noTelp: canSeePrivateData ? generus.noTelp : sql`NULL`, namaOrtu: canSeePrivateData ? generus.namaOrtu : sql`NULL`, namaAyah: canSeePrivateData ? generus.namaAyah : sql`NULL`, namaIbu: canSeePrivateData ? generus.namaIbu : sql`NULL`, alamat: generus.alamat, pendidikan: generus.pendidikan, kelas: generus.kelas, namaSekolah: generus.namaSekolah, jurusan: generus.jurusan, semester: generus.semester, pekerjaan: generus.pekerjaan, jabatan: generus.jabatan, persetujuanBiodata: generus.persetujuanBiodata, statusNikah: generus.statusNikah, suku: generus.suku, makananMinumanFavorit: generus.makananMinumanFavorit, kriteriaPasangan: generus.kriteriaPasangan, createdAt: generus.createdAt,
   };
   const orderByClause: any[] = [];
   orderByClause.push(order === "desc" ? sql`${generus.nama} DESC` : sql`${generus.nama} ASC`);
@@ -109,8 +109,8 @@ r.post("/", async (c) => {
   const { mapJenisKelaminToDb } = await import("../../../shared/validation");
   const rawJK = body.jenisKelamin ? mapJenisKelaminToDb(String(body.jenisKelamin)) : null;
   const jenisKelamin = rawJK ?? body.jenisKelamin;
-  const { nama, tempatLahir, tanggalLahir, kategoriUsia, kategori, kategoriMudaMudi, asalDaerah, domisiliAnak, domisiliOrtu, isDomisiliOrtuSama, alamat, noTelp, noTelpOrtu, namaOrtu, pendidikan, pekerjaan, statusNikah, desaId, kelompokId, hobi, hobiDetail, avatarId, makananMinumanFavorit, suku, foto } = body;
-  if (!nama || !jenisKelamin || !kategoriUsia || !desaId) return c.json({ error: "Nama dan Wilayah wajib diisi" }, 400);
+  const { nama, tempatLahir, tanggalLahir, kategoriUsia, kategori, kategoriMudaMudi, asalDaerah, domisiliAnak, domisiliOrtu, isDomisiliOrtuSama, alamat, noTelp, noTelpOrtu, namaOrtu, namaAyah, namaIbu, pendidikan, kelas, namaSekolah, jurusan, semester, pekerjaan, jabatan, persetujuanBiodata, statusNikah, desaId, kelompokId, hobi, hobiDetail, avatarId, makananMinumanFavorit, suku, foto } = body;
+  if (!nama || !jenisKelamin || !desaId) return c.json({ error: "Nama dan Wilayah wajib diisi" }, 400);
   const db = getDb(c.env);
   const duplicateConditions: any[] = [];
   if (nama && tanggalLahir) duplicateConditions.push(and(eq(generus.nama, nama), eq(generus.tanggalLahir, tanggalLahir)));
@@ -123,7 +123,44 @@ r.post("/", async (c) => {
   let existing: any = await db.query.generus.findFirst({ where: eq(generus.nomorUnik, nomorUnik) });
   while (existing) { nomorUnik = generateNomorUnik(); existing = await db.query.generus.findFirst({ where: eq(generus.nomorUnik, nomorUnik) }); }
   const id = crypto.randomUUID();
-  await db.insert(generus).values({ id, nomorUnik, nama, tempatLahir, tanggalLahir, jenisKelamin, kategoriUsia, kategori: kategori || "Generus", kategoriMudaMudi: kategoriMudaMudi || null, asalDaerah: asalDaerah || null, domisiliAnak: domisiliAnak || null, domisiliOrtu: domisiliOrtu || null, isDomisiliOrtuSama: isDomisiliOrtuSama != null ? Number(isDomisiliOrtuSama) : 1, alamat, noTelp, noTelpOrtu, namaOrtu, pendidikan, pekerjaan, statusNikah: statusNikah || "Belum Menikah", desaId: desaId ? Number(desaId) : null, kelompokId: kelompokId ? Number(kelompokId) : null, hobi: hobi ?? null, hobiDetail: hobiDetail ?? null, avatarId: avatarId ?? null, makananMinumanFavorit, suku, foto, createdBy: session.userId, isGenerus: 1 } as any);
+  const resolvedJenjang = kategori === "USMAN" || kategori === "Usia Mandiri" ? "USMAN" : "Generus";
+  const cleanAyah = namaAyah ? String(namaAyah).trim() : null;
+  const cleanIbu = namaIbu ? String(namaIbu).trim() : null;
+  const combinedOrtu = namaOrtu ? String(namaOrtu).trim() : [cleanAyah, cleanIbu].filter(Boolean).join(" / ") || null;
+  const derivedKategoriUsia = kategoriUsia || (
+    resolvedJenjang === "Generus"
+      ? (pendidikan === "SMP" ? "SMP" : "SMA")
+      : (pendidikan === "Sedang menempuh perguruan tinggi" ? "Kuliah" : "Mandiri")
+  );
+  await db.insert(generus).values({
+    id, nomorUnik, nama, tempatLahir, tanggalLahir, jenisKelamin,
+    kategoriUsia: derivedKategoriUsia,
+    kategori: resolvedJenjang,
+    kategoriMudaMudi: kategoriMudaMudi || null,
+    asalDaerah: asalDaerah || null,
+    domisiliAnak: domisiliAnak || null,
+    domisiliOrtu: domisiliOrtu || null,
+    isDomisiliOrtuSama: isDomisiliOrtuSama != null ? Number(isDomisiliOrtuSama) : 1,
+    alamat: alamat || domisiliAnak || null,
+    noTelp, noTelpOrtu,
+    namaOrtu: combinedOrtu,
+    namaAyah: cleanAyah,
+    namaIbu: cleanIbu,
+    pendidikan,
+    kelas: resolvedJenjang === "Generus" && kelas ? String(kelas).trim() : null,
+    namaSekolah: resolvedJenjang === "Generus" && namaSekolah ? String(namaSekolah).trim() : null,
+    jurusan: jurusan ? String(jurusan).trim() : null,
+    semester: resolvedJenjang === "USMAN" && semester ? String(semester).trim() : null,
+    pekerjaan: resolvedJenjang === "USMAN" && pekerjaan ? String(pekerjaan).trim() : null,
+    jabatan: resolvedJenjang === "USMAN" && jabatan ? String(jabatan).trim() : null,
+    persetujuanBiodata: persetujuanBiodata ? 1 : 0,
+    statusNikah: statusNikah || "Belum Menikah",
+    desaId: desaId ? Number(desaId) : null,
+    kelompokId: kelompokId ? Number(kelompokId) : null,
+    hobi: hobi ?? null, hobiDetail: hobiDetail ?? null, avatarId: avatarId ?? null,
+    makananMinumanFavorit, suku, foto: foto || null,
+    createdBy: session.userId, isGenerus: 1,
+  } as any);
   let finalEmail = body.email ? String(body.email).toLowerCase() : `${nomorUnik.toLowerCase()}@gencar.com`;
   const finalPassword = body.password || nomorUnik;
   const existingEmail: any = await db.query.users.findFirst({ where: eq(users.email, finalEmail) });
@@ -304,7 +341,17 @@ r.patch("/:id", async (c) => {
   if (!existing) return c.json({ error: "Tidak ditemukan" }, 404);
   if (session.role === "admin_desa" && session.desaId && existing.desaId !== session.desaId) return c.json({ error: "Forbidden" }, 403);
   if (session.role === "admin_kelompok" && session.kelompokId && existing.kelompokId !== session.kelompokId) return c.json({ error: "Forbidden" }, 403);
-  await db.update(generus).set({ ...body, updatedAt: sql`(datetime('now'))` } as any).where(eq(generus.id, id));
+  const patchData: any = { ...body };
+  if (body.namaAyah !== undefined || body.namaIbu !== undefined) {
+    const ayah = body.namaAyah !== undefined ? String(body.namaAyah || "").trim() : (existing.namaAyah || "");
+    const ibu = body.namaIbu !== undefined ? String(body.namaIbu || "").trim() : (existing.namaIbu || "");
+    patchData.namaAyah = ayah || null;
+    patchData.namaIbu = ibu || null;
+    if (body.namaOrtu === undefined) {
+      patchData.namaOrtu = [ayah, ibu].filter(Boolean).join(" / ") || null;
+    }
+  }
+  await db.update(generus).set({ ...patchData, updatedAt: sql`(datetime('now'))` } as any).where(eq(generus.id, id));
   return c.json({ success: true });
 });
 

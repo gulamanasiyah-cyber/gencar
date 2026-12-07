@@ -344,9 +344,10 @@ app.get("/api/auth/invite/resolve", async (c) => {
 app.post("/api/auth/invite/register", async (c) => {
   const body = await c.req.json().catch(() => ({} as any));
   const {
-    token, nama, email, password, jenisKelamin, kategoriUsia, kategoriMudaMudi, asalDaerah,
-    tempatLahir, tanggalLahir, noTelp, noTelpOrtu, namaOrtu, domisiliAnak, isOrtuSama, domisiliOrtu,
-    alamat, pendidikan, pekerjaan, hobi, hobiDetail, avatarId, foto, desaId: overrideDesaId, kelompokId: overrideKelompokId
+    token, nama, email, password, jenisKelamin, kategoriUsia, kategori, kategoriMudaMudi, asalDaerah,
+    tempatLahir, tanggalLahir, noTelp, noTelpOrtu, namaOrtu, namaAyah, namaIbu, domisiliAnak, isOrtuSama, domisiliOrtu,
+    alamat, pendidikan, kelas, namaSekolah, jurusan, semester, pekerjaan, jabatan, persetujuanBiodata,
+    hobi, hobiDetail, avatarId, foto, desaId: overrideDesaId, kelompokId: overrideKelompokId
   } = body;
 
   if (!token) return c.json({ error: "Token registrasi wajib" }, 400);
@@ -363,6 +364,7 @@ app.post("/api/auth/invite/register", async (c) => {
   if (!tempatLahir || !tempatLahir.trim()) return c.json({ error: "Tempat lahir wajib diisi" }, 400);
   if (!tanggalLahir) return c.json({ error: "Tanggal lahir wajib diisi" }, 400);
   if (!noTelp || !noTelp.trim()) return c.json({ error: "Nomor WhatsApp / HP wajib diisi" }, 400);
+  if (!persetujuanBiodata) return c.json({ error: "Persetujuan penggunaan biodata wajib dicentang" }, 400);
   if (!password || String(password).length < 8) return c.json({ error: "Kata sandi minimal 8 karakter" }, 400);
   if (!email || !email.trim()) return c.json({ error: "Email Google / akun wajib diisi" }, 400);
 
@@ -416,16 +418,30 @@ app.post("/api/auth/invite/register", async (c) => {
     passwordPlain = await encryptPasswordSymmetric(c.env as any, String(password));
   } catch {}
 
+  const resolvedJenjang = kategori === "USMAN" || kategori === "Usia Mandiri" ? "USMAN" : "Generus";
+  const cleanAyah = namaAyah ? String(namaAyah).trim() : null;
+  const cleanIbu = namaIbu ? String(namaIbu).trim() : null;
+  const combinedOrtu = namaOrtu
+    ? String(namaOrtu).trim()
+    : [cleanAyah, cleanIbu].filter(Boolean).join(" / ") || null;
+  const derivedKategoriUsia = kategoriUsia || (
+    resolvedJenjang === "Generus"
+      ? (pendidikan === "SMP" ? "SMP" : "SMA")
+      : (pendidikan === "Sedang menempuh perguruan tinggi" ? "Kuliah" : "Mandiri")
+  );
+
   await dbInst.insert(generus).values({
     id: generusId,
     nomorUnik,
     nama: nama.trim(),
-    namaOrtu: namaOrtu ? namaOrtu.trim() : null,
+    namaOrtu: combinedOrtu,
+    namaAyah: cleanAyah,
+    namaIbu: cleanIbu,
     tempatLahir: tempatLahir.trim(),
     tanggalLahir: String(tanggalLahir),
     jenisKelamin: jenisKelamin === "P" ? "P" : "L",
-    kategoriUsia: (kategoriUsia || "Mandiri") as any,
-    kategori: "Generus",
+    kategoriUsia: derivedKategoriUsia as any,
+    kategori: resolvedJenjang as any,
     kategoriMudaMudi: kategoriMudaMudi || "pribumi",
     asalDaerah: asalDaerah ? asalDaerah.trim() : null,
     domisiliAnak: domisiliAnak ? domisiliAnak.trim() : (alamat ? alamat.trim() : null),
@@ -434,8 +450,14 @@ app.post("/api/auth/invite/register", async (c) => {
     alamat: alamat ? alamat.trim() : (domisiliAnak ? domisiliAnak.trim() : null),
     noTelp: noTelp.trim(),
     noTelpOrtu: noTelpOrtu ? noTelpOrtu.trim() : null,
-    pendidikan: pendidikan || "SMA",
-    pekerjaan: pekerjaan ? pekerjaan.trim() : null,
+    pendidikan: pendidikan || (resolvedJenjang === "Generus" ? "SMP" : "SMA"),
+    kelas: resolvedJenjang === "Generus" && kelas ? String(kelas).trim() : null,
+    namaSekolah: resolvedJenjang === "Generus" && namaSekolah ? String(namaSekolah).trim() : null,
+    jurusan: jurusan ? String(jurusan).trim() : null,
+    semester: resolvedJenjang === "USMAN" && semester ? String(semester).trim() : null,
+    pekerjaan: resolvedJenjang === "USMAN" && pekerjaan ? String(pekerjaan).trim() : null,
+    jabatan: resolvedJenjang === "USMAN" && jabatan ? String(jabatan).trim() : null,
+    persetujuanBiodata: persetujuanBiodata ? 1 : 0,
     hobi: hobi || null,
     hobiDetail: hobiDetail || null,
     avatarId: avatarId || null,

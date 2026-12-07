@@ -72,6 +72,38 @@ r.post("/upload/presign", requireAuth(), async (c) => {
   });
 });
 
+// 1b. Presign endpoint khusus registrasi mandiri dengan invite token valid
+r.post("/upload/presign-invite", async (c) => {
+  const body: any = await c.req.json().catch(() => ({}));
+  const inviteToken = String(body.inviteToken || "").trim();
+  if (!inviteToken) return c.json({ error: "Token undangan wajib" }, 400);
+
+  const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(inviteToken));
+  const hash = Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const invite: any = await (c.env.DB as any).prepare("SELECT * FROM invites WHERE token_hash = ?").bind(hash).first();
+  if (!invite || invite.status === "revoked") return c.json({ error: "Token undangan tidak valid" }, 403);
+  if (invite.expires_at && new Date(invite.expires_at).getTime() < Date.now()) {
+    return c.json({ error: "Token undangan telah kadaluarsa" }, 410);
+  }
+
+  const filename = String(body.filename || "profil.jpg").replace(/[^a-zA-Z0-9._-]/g, "_");
+  const contentType = String(body.contentType || "image/jpeg");
+  const key = `profil-${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${filename}`;
+  const secret = c.env.JWT_SECRET || "gencar-secret";
+
+  const uploadExpiry = Date.now() + 15 * 60 * 1000;
+  const uploadToken = await signImageToken(key, uploadExpiry, secret);
+  const viewExpiry = Date.now() + 60 * 60 * 1000;
+  const viewToken = await signImageToken(key, viewExpiry, secret);
+
+  return c.json({
+    key,
+    uploadUrl: `/api/upload/direct/${key}?token=${uploadToken}&exp=${uploadExpiry}`,
+    contentType,
+    viewUrl: `/api/images/${key}?token=${viewToken}&exp=${viewExpiry}`,
+  });
+});
+
 // 2. Direct PUT to R2 from client
 r.put("/upload/direct/:key", async (c) => {
   const key = c.req.param("key");

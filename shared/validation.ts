@@ -8,6 +8,24 @@ export const userRoles = ["admin_daerah", "admin_desa", "admin_kelompok", "gener
 export type UserRole = (typeof userRoles)[number];
 
 export const pendidikanEnum = ["SD", "SMP", "SMA", "Sedang menempuh perguruan tinggi", "Sarjana"] as const;
+export const jenjangEnum = ["Generus", "USMAN"] as const;
+export type Jenjang = (typeof jenjangEnum)[number];
+export const pendidikanGenerusEnum = ["SMP", "SMA"] as const;
+export const kelasSmpEnum = ["Kelas 7", "Kelas 8", "Kelas 9"] as const;
+export const kelasSmaEnum = ["Kelas 10", "Kelas 11", "Kelas 12"] as const;
+
+export function normalizeJenjang(v?: string | null): Jenjang {
+  if (v === "USMAN" || v === "Usia Mandiri") return "USMAN";
+  return "Generus";
+}
+
+export function usmanNeedsJurusan(pendidikan?: string | null): boolean {
+  return pendidikan === "SMA" || pendidikan === "Sedang menempuh perguruan tinggi" || pendidikan === "Sarjana";
+}
+
+export function usmanNeedsSemester(pendidikan?: string | null): boolean {
+  return pendidikan === "Sedang menempuh perguruan tinggi";
+}
 
 export const kategoriMudaMudiEnum = ["perantauan", "pribumi"] as const;
 export const kategoriAcaraEnum = ["sambung_rutin", "keakraban", "pemantapan", "lainnya"] as const;

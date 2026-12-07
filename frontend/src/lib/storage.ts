@@ -39,6 +39,43 @@ export async function uploadImageDirect(file: File): Promise<{ key: string; view
 }
 
 /**
+ * Upload image using invite-scoped Presigned PUT flow (for public RegisterPage)
+ */
+export async function uploadImageWithInvite(file: File, inviteToken: string): Promise<{ key: string; viewUrl: string }> {
+  const presign = await apiFetch<{
+    key: string;
+    uploadUrl: string;
+    contentType: string;
+    viewUrl: string;
+  }>("/api/upload/presign-invite", {
+    method: "POST",
+    body: JSON.stringify({
+      inviteToken,
+      filename: file.name,
+      contentType: file.type || "image/jpeg",
+      fileSize: file.size,
+    }),
+  });
+
+  const uploadRes = await fetch(presign.uploadUrl, {
+    method: "PUT",
+    headers: {
+      "Content-Type": presign.contentType,
+    },
+    body: file,
+  });
+
+  if (!uploadRes.ok) {
+    throw new Error(`Gagal upload langsung ke storage (${uploadRes.status})`);
+  }
+
+  return {
+    key: presign.key,
+    viewUrl: presign.viewUrl,
+  };
+}
+
+/**
  * Get signed temporary view URL for a given image key
  */
 export async function getSignedImageUrl(keyOrUrl: string, expiresInSeconds: number = 3600): Promise<string> {

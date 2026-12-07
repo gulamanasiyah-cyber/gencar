@@ -23,13 +23,15 @@ export const generus = sqliteTable("generus", {
   nomorUnik: text("nomor_unik").notNull().unique(),
   nama: text("nama").notNull(),
   namaOrtu: text("nama_ortu"),
+  namaAyah: text("nama_ayah"),
+  namaIbu: text("nama_ibu"),
   tempatLahir: text("tempat_lahir"),
   tanggalLahir: text("tanggal_lahir"),
   jenisKelamin: text("jenis_kelamin", { enum: ["L", "P"] }).notNull(),
   kategoriUsia: text("kategori_usia", {
     enum: ["PAUD", "TK", "SD", "SMP", "SMA", "SMK", "Kuliah", "Bekerja", "Mandiri"],
   }).notNull(),
-  kategori: text("kategori", { enum: ["Generus", "Usia Mandiri"] }).default("Generus"),
+  kategori: text("kategori", { enum: ["Generus", "USMAN", "Usia Mandiri"] }).default("Generus"),
   // P0: muda/mudi perantauan vs pribumi
   kategoriMudaMudi: text("kategori_muda_mudi", { enum: ["perantauan", "pribumi"] }),
   asalDaerah: text("asal_daerah"), // wajib jika perantauan
@@ -39,7 +41,13 @@ export const generus = sqliteTable("generus", {
   isDomisiliOrtuSama: integer("is_domisili_ortu_sama").default(1),
   // pendidikan P0 enum — SD/SMP/SMA/Sedang menempuh perguruan tinggi/Sarjana
   pendidikan: text("pendidikan"),
+  kelas: text("kelas"),
+  namaSekolah: text("nama_sekolah"),
+  jurusan: text("jurusan"),
+  semester: text("semester"),
   pekerjaan: text("pekerjaan"),
+  jabatan: text("jabatan"),
+  persetujuanBiodata: integer("persetujuan_biodata").default(0),
   statusNikah: text("status_nikah", { enum: ["Belum Menikah", "Menikah"] }).default("Belum Menikah"),
   // P1: shift fleksibel JSON {mode, masuk, pulang, shifts[]}
   shiftPekerjaan: text("shift_pekerjaan"), // JSON string nullable

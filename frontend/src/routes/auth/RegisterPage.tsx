@@ -10,7 +10,16 @@ import { toPng } from "html-to-image";
 import { GoogleIcon } from "../../components/GoogleIcon";
 import { requestGoogleAuth } from "../../lib/googleAuth";
 import { Select } from "../../components/Select";
+import { ProfilePhotoPicker } from "../../components/ProfilePhotoPicker";
 import { PEKERJAAN_GROUPS } from "../../../../shared/pekerjaan";
+import {
+  kelasSmpEnum,
+  kelasSmaEnum,
+  pendidikanEnum,
+  usmanNeedsJurusan,
+  usmanNeedsSemester,
+  type Jenjang,
+} from "../../../../shared/validation";
 import { MOSQUE_PATH, MOSQUE_VIEWBOX } from "../public/mosquePath";
 
 type InviteScope = {
@@ -49,14 +58,22 @@ export default function RegisterPage() {
 
   // Form state
   const [form, setForm] = useState({
+    foto: "",
     nama: "",
-    namaOrtu: "",
+    namaAyah: "",
+    namaIbu: "",
     tempatLahir: "",
     tanggalLahir: "",
     noTelp: "",
     noTelpOrtu: "",
-    pendidikan: "SMA",
+    jenjang: "Generus" as Jenjang,
+    pendidikan: "SMP",
+    kelas: "Kelas 7",
+    namaSekolah: "",
+    jurusan: "",
+    semester: "",
     pekerjaan: "",
+    jabatan: "",
     jenisKelamin: "L" as "L" | "P",
     kategoriMudaMudi: "pribumi" as "pribumi" | "perantauan",
     asalDaerah: "",
@@ -66,6 +83,7 @@ export default function RegisterPage() {
     desa: "",
     kelompok: "",
   });
+  const [persetujuan, setPersetujuan] = useState(false);
 
   // Pekerjaan selector state
   const [pekerjaanOpen, setPekerjaanOpen] = useState(false);
@@ -172,26 +190,72 @@ export default function RegisterPage() {
     });
   }
 
+  function handleJenjangChange(next: Jenjang) {
+    if (next === "Generus") {
+      setForm((prev) => ({
+        ...prev,
+        jenjang: "Generus",
+        pendidikan: prev.pendidikan === "SMA" ? "SMA" : "SMP",
+        kelas: prev.pendidikan === "SMA" ? "Kelas 10" : "Kelas 7",
+        semester: "",
+        pekerjaan: "",
+        jabatan: "",
+      }));
+    } else {
+      setForm((prev) => ({
+        ...prev,
+        jenjang: "USMAN",
+        pendidikan: (pendidikanEnum as readonly string[]).includes(prev.pendidikan) ? prev.pendidikan : "SMA",
+        kelas: "",
+        namaSekolah: "",
+      }));
+    }
+  }
+
   // Validations per step
-  const canNext1 = form.nama.trim().length >= 2 && form.tempatLahir.trim() && form.tanggalLahir && form.noTelp.trim().length >= 10 && form.pekerjaan.trim().length > 0;
   const needAsal = form.kategoriMudaMudi === "perantauan" && !form.asalDaerah.trim();
-  const canNext2 = form.domisiliAnak.trim().length >= 3 && (form.isOrtuSama || form.domisiliOrtu.trim().length >= 3) && email.trim().length >= 5 && pw.length >= 8 && pw === pw2;
+  const canNext1 =
+    form.nama.trim().length >= 2 &&
+    form.namaAyah.trim().length >= 2 &&
+    form.namaIbu.trim().length >= 2 &&
+    form.tempatLahir.trim().length >= 2 &&
+    Boolean(form.tanggalLahir) &&
+    form.noTelp.trim().length >= 10 &&
+    !needAsal;
+
+  const isGenerus = form.jenjang === "Generus";
+  const step2GenerusOk =
+    (form.pendidikan === "SMP" || form.pendidikan === "SMA") &&
+    Boolean(form.kelas.trim()) &&
+    form.namaSekolah.trim().length >= 2 &&
+    (form.pendidikan !== "SMA" || form.jurusan.trim().length >= 2);
+  const step2UsmanOk =
+    Boolean(form.pendidikan) &&
+    (!usmanNeedsJurusan(form.pendidikan) || form.jurusan.trim().length >= 2) &&
+    (!usmanNeedsSemester(form.pendidikan) || form.semester.trim().length >= 1) &&
+    form.pekerjaan.trim().length > 0;
+  const domisiliOk =
+    form.domisiliAnak.trim().length >= 3 &&
+    (form.isOrtuSama || form.domisiliOrtu.trim().length >= 3);
+  const canNext2 = (isGenerus ? step2GenerusOk : step2UsmanOk) && domisiliOk;
+  const canSubmit3 = email.trim().length >= 5 && pw.length >= 8 && pw === pw2 && persetujuan;
 
   async function handleRegister() {
     if (saving) return;
-    if (!form.nama.trim() || !form.tempatLahir.trim() || !form.tanggalLahir || !form.noTelp.trim()) {
-      setSaveErr("Nama, tempat lahir, tanggal lahir, dan no telp wajib diisi.");
+    if (!form.nama.trim() || !form.namaAyah.trim() || !form.namaIbu.trim() || !form.tempatLahir.trim() || !form.tanggalLahir || !form.noTelp.trim()) {
+      setSaveErr("Nama lengkap, nama ayah, nama ibu, tempat/tanggal lahir, dan no WA wajib diisi.");
       return;
     }
     if (form.kategoriMudaMudi === "perantauan" && !form.asalDaerah.trim()) {
       setSaveErr("Asal daerah wajib diisi jika perantauan.");
       return;
     }
-    if (form.domisiliAnak.trim().length < 3) { setSaveErr("Domisili anak wajib (min 3 karakter)."); return; }
+    if (form.domisiliAnak.trim().length < 3) { setSaveErr("Domisili tempat tinggal wajib (min 3 karakter)."); return; }
     if (!form.isOrtuSama && form.domisiliOrtu.trim().length < 3) { setSaveErr("Domisili ortu wajib jika ortu beda."); return; }
     if (!email.trim()) { setSaveErr("Email Google / akun wajib diisi."); return; }
     if (pw.length < 8) { setSaveErr("Kata sandi minimal 8 karakter."); return; }
     if (pw !== pw2) { setSaveErr("Konfirmasi kata sandi tidak cocok."); return; }
+    if (!persetujuan) { setSaveErr("Anda wajib menyetujui penggunaan biodata untuk kelancaran kegiatan jama'ah."); return; }
 
     setSaveErr(null);
     setSaving(true);
@@ -211,13 +275,17 @@ export default function RegisterPage() {
         method: "POST",
         body: JSON.stringify({
           token,
+          foto: form.foto || undefined,
           nama: form.nama.trim(),
+          namaAyah: form.namaAyah.trim(),
+          namaIbu: form.namaIbu.trim(),
+          namaOrtu: `${form.namaAyah.trim()} / ${form.namaIbu.trim()}`,
           jenisKelamin: form.jenisKelamin,
           tempatLahir: form.tempatLahir.trim(),
           tanggalLahir: form.tanggalLahir,
           noTelp: form.noTelp.trim(),
-          namaOrtu: form.namaOrtu.trim() || undefined,
           noTelpOrtu: form.noTelpOrtu.trim() || undefined,
+          kategori: form.jenjang,
           kategoriMudaMudi: form.kategoriMudaMudi,
           asalDaerah: form.asalDaerah.trim() || undefined,
           domisiliAnak: form.domisiliAnak.trim(),
@@ -225,7 +293,15 @@ export default function RegisterPage() {
           domisiliOrtu: form.isOrtuSama ? undefined : form.domisiliOrtu.trim(),
           alamat: form.domisiliAnak.trim(),
           pendidikan: form.pendidikan,
-          pekerjaan: form.pekerjaan.trim() || undefined,
+          kelas: isGenerus ? form.kelas : undefined,
+          namaSekolah: isGenerus ? form.namaSekolah.trim() : undefined,
+          jurusan: (isGenerus ? form.pendidikan === "SMA" : usmanNeedsJurusan(form.pendidikan))
+            ? form.jurusan.trim() || undefined
+            : undefined,
+          semester: !isGenerus && usmanNeedsSemester(form.pendidikan) ? form.semester.trim() || undefined : undefined,
+          pekerjaan: !isGenerus ? form.pekerjaan.trim() || undefined : undefined,
+          jabatan: !isGenerus ? form.jabatan.trim() || undefined : undefined,
+          persetujuanBiodata: persetujuan ? 1 : 0,
           email: email.trim().toLowerCase(),
           password: pw,
           desaId,
@@ -548,7 +624,7 @@ export default function RegisterPage() {
                 ))}
               </div>
               <div className="muted" style={{ marginBottom: 16, fontSize: 12 }}>
-                Langkah {s}/3 &bull; {s === 1 ? "Identitas Diri & Profesi" : s === 2 ? "Domisili & Akun Login" : "Ringkasan & Konfirmasi"}
+                Langkah {s}/3 &bull; {s === 1 ? "Biodata Utama" : s === 2 ? (isGenerus ? "Pendidikan & Domisili (Generus)" : "Pendidikan, Pekerjaan & Domisili (USMAN)") : "Review, Akun & Persetujuan"}
               </div>
 
               {/* Scope Info Card */}
@@ -570,9 +646,16 @@ export default function RegisterPage() {
                 </div>
               </div>
 
-              {/* ── STEP 1: IDENTITAS & PEKERJAAN (MIRIP CREATE ANGGOTA) ── */}
+              {/* ── STEP 1: BIODATA UTAMA ── */}
               {s === 1 && (
                 <div style={{ display: "grid", gap: 12 }}>
+                  <ProfilePhotoPicker
+                    value={form.foto}
+                    onChange={(v) => setForm({ ...form, foto: v })}
+                    inviteToken={token}
+                    label="Foto Profil"
+                  />
+
                   <div className="field">
                     <label>Nama Lengkap *</label>
                     <input
@@ -582,13 +665,23 @@ export default function RegisterPage() {
                     />
                   </div>
 
-                  <div className="field">
-                    <label>Nama Orang Tua</label>
-                    <input
-                      value={form.namaOrtu}
-                      onChange={(e) => setForm({ ...form, namaOrtu: e.target.value })}
-                      placeholder="Nama ayah / ibu"
-                    />
+                  <div className="form-grid-2">
+                    <div className="field">
+                      <label>Nama Ayah *</label>
+                      <input
+                        value={form.namaAyah}
+                        onChange={(e) => setForm({ ...form, namaAyah: e.target.value })}
+                        placeholder="Nama ayah"
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Nama Ibu *</label>
+                      <input
+                        value={form.namaIbu}
+                        onChange={(e) => setForm({ ...form, namaIbu: e.target.value })}
+                        placeholder="Nama ibu"
+                      />
+                    </div>
                   </div>
 
                   <div className="form-grid-2">
@@ -612,7 +705,7 @@ export default function RegisterPage() {
 
                   <div className="form-grid-2">
                     <div className="field">
-                      <label>No. WhatsApp / HP *</label>
+                      <label>No WA *</label>
                       <input
                         value={form.noTelp}
                         onChange={(e) => setForm({ ...form, noTelp: e.target.value })}
@@ -620,81 +713,17 @@ export default function RegisterPage() {
                       />
                     </div>
                     <div className="field">
-                      <label>Pendidikan *</label>
+                      <label>Jenjang *</label>
                       <Select
-                        value={form.pendidikan}
-                        onChange={(v) => setForm({ ...form, pendidikan: v })}
-                        ariaLabel="Pendidikan"
+                        value={form.jenjang}
+                        onChange={(v) => handleJenjangChange(v as Jenjang)}
+                        ariaLabel="Jenjang"
                         options={[
-                          { value: "SD", label: "SD" },
-                          { value: "SMP", label: "SMP" },
-                          { value: "SMA", label: "SMA" },
-                          { value: "Sedang menempuh perguruan tinggi", label: "Sedang menempuh perguruan tinggi" },
-                          { value: "Sarjana", label: "Sarjana" },
+                          { value: "Generus", label: "Generus" },
+                          { value: "USMAN", label: "USMAN" },
                         ]}
                       />
                     </div>
-                  </div>
-
-                  {/* Pekerjaan with Autocomplete dropdown (seperti create) */}
-                  <div className="field" style={{ position: "relative" }} ref={(el) => { if (el) pekerjaanRef.current = el; }}>
-                    <label>Pekerjaan *</label>
-                    <div style={{ display: "flex", gap: 0 }}>
-                      <input
-                        data-pekerjaan-input
-                        value={form.pekerjaan}
-                        onChange={(e) => {
-                          setForm({ ...form, pekerjaan: e.target.value });
-                          setPekerjaanOpen(true);
-                          setPekerjaanFreeMode(true);
-                        }}
-                        onFocus={() => setPekerjaanOpen(true)}
-                        placeholder={pekerjaanFreeMode ? "Tulis pekerjaan…" : "Ketik atau pilih pekerjaan…"}
-                        style={{ flex: 1, borderRadius: "12px 0 0 12px", borderRight: "none" }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => { setPekerjaanOpen((v) => !v); setPekerjaanFreeMode(true); }}
-                        style={{ padding: "0 10px", borderRadius: "0 12px 12px 0", border: "1px solid var(--line)", background: "#f8fafc", cursor: "pointer", display: "grid", placeItems: "center", color: "var(--muted)" }}
-                        aria-label="Tampilkan opsi pekerjaan"
-                      >
-                        <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                      </button>
-                    </div>
-                    {pekerjaanOpen && (() => {
-                      const q = form.pekerjaan.toLowerCase().trim();
-                      const groups = PEKERJAAN_GROUPS.map((g) => ({
-                        ...g,
-                        filtered: g.items.filter((it) => !q || it.toLowerCase().includes(q)),
-                      })).filter((g) => g.filtered.length > 0 || !q);
-                      return (
-                        <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 100, background: "#fff", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,.08)", maxHeight: 240, overflowY: "auto", marginTop: 4 }}>
-                          {groups.length === 0 && (
-                            <div style={{ padding: "12px 14px", fontSize: 12, color: "var(--muted)" }}>Tidak ada yang cocok — lanjut ketik bebas</div>
-                          )}
-                          {groups.map((g) => (
-                            <div key={g.label}>
-                              <div style={{ padding: "6px 14px 2px", fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--muted)", background: "#f8fafc", position: "sticky", top: 0, zIndex: 1 }}>{g.label}</div>
-                              {g.filtered.map((item) => (
-                                <button
-                                  key={item}
-                                  type="button"
-                                  onClick={() => { setForm({ ...form, pekerjaan: item }); setPekerjaanOpen(false); setPekerjaanFreeMode(false); }}
-                                  style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 13, background: form.pekerjaan === item ? "#fff1e6" : "transparent", border: "none", cursor: "pointer", color: form.pekerjaan === item ? "var(--primary)" : "var(--ink)" }}
-                                >{item}</button>
-                              ))}
-                              {!q && (
-                                <button
-                                  type="button"
-                                  onClick={() => { setForm({ ...form, pekerjaan: "" }); setPekerjaanOpen(false); setPekerjaanFreeMode(true); setTimeout(() => { const inp = document.querySelector<HTMLInputElement>("[data-pekerjaan-input]"); inp?.focus(); }, 50); }}
-                                  style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 12, fontWeight: 600, background: "transparent", border: "none", color: "var(--muted)", fontStyle: "italic" }}
-                                >+ Lainnya (ketik sendiri)…</button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      );
-                    })()}
                   </div>
 
                   <div className="form-grid-2">
@@ -714,7 +743,7 @@ export default function RegisterPage() {
                       <label>Kategori *</label>
                       <Select
                         value={form.kategoriMudaMudi}
-                        onChange={(v) => setForm({ ...form, kategoriMudaMudi: v as any })}
+                        onChange={(v) => setForm({ ...form, kategoriMudaMudi: v as "pribumi" | "perantauan" })}
                         ariaLabel="Kategori"
                         options={[
                           { value: "pribumi", label: "Pribumi" },
@@ -774,57 +803,300 @@ export default function RegisterPage() {
                   <button
                     type="button"
                     className="btn btn-primary"
-                    disabled={!canNext1 || needAsal}
+                    disabled={!canNext1}
                     onClick={() => setS(2)}
                     style={{ marginTop: 6 }}
                   >
-                    Lanjut: Domisili &amp; Akun
+                    Lanjut: {isGenerus ? "Pendidikan & Domisili" : "Pendidikan, Pekerjaan & Domisili"}
                   </button>
                 </div>
               )}
 
-              {/* ── STEP 2: DOMISILI & AKUN LOGIN ── */}
+              {/* ── STEP 2: PENDIDIKAN / PEKERJAAN & DOMISILI ── */}
               {s === 2 && (
                 <div style={{ display: "grid", gap: 14 }}>
-                  <div className="field">
-                    <label>Domisili Tempat Tinggal *</label>
-                    <textarea
-                      rows={2}
-                      value={form.domisiliAnak}
-                      onChange={(e) => setForm({ ...form, domisiliAnak: e.target.value })}
-                      placeholder="Alamat tempat tinggal / kos saat ini"
-                    />
-                  </div>
+                  {isGenerus ? (
+                    <>
+                      <div className="form-grid-2">
+                        <div className="field">
+                          <label>Pendidikan Saat Ini *</label>
+                          <Select
+                            value={form.pendidikan}
+                            onChange={(v) => {
+                              const nextKelas = v === "SMP" ? "Kelas 7" : "Kelas 10";
+                              setForm({ ...form, pendidikan: v, kelas: nextKelas, jurusan: v === "SMA" ? form.jurusan : "" });
+                            }}
+                            ariaLabel="Pendidikan Saat Ini"
+                            options={[
+                              { value: "SMP", label: "SMP" },
+                              { value: "SMA", label: "SMA" },
+                            ]}
+                          />
+                        </div>
+                        <div className="field">
+                          <label>Kelas *</label>
+                          <Select
+                            value={form.kelas}
+                            onChange={(v) => setForm({ ...form, kelas: v })}
+                            ariaLabel="Kelas"
+                            options={(form.pendidikan === "SMP" ? kelasSmpEnum : kelasSmaEnum).map((k) => ({ value: k, label: k }))}
+                          />
+                        </div>
+                      </div>
 
-                  <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={form.isOrtuSama}
-                      onChange={(e) => setForm({ ...form, isOrtuSama: e.target.checked })}
-                      style={{ width: 16, height: 16, accentColor: "var(--primary)" }}
-                    />
-                    Domisili orang tua sama dengan tempat tinggal saya
-                  </label>
+                      <div className="field">
+                        <label>Nama Sekolah *</label>
+                        <input
+                          value={form.namaSekolah}
+                          onChange={(e) => setForm({ ...form, namaSekolah: e.target.value })}
+                          placeholder="Contoh: SMPN 1 Cengkareng / SMAN 33 Jakarta"
+                        />
+                      </div>
 
-                  {!form.isOrtuSama && (
-                    <div className="field">
-                      <label>Domisili Orang Tua *</label>
-                      <textarea
-                        rows={2}
-                        value={form.domisiliOrtu}
-                        onChange={(e) => setForm({ ...form, domisiliOrtu: e.target.value })}
-                        placeholder="Alamat orang tua jika berbeda"
-                      />
-                    </div>
+                      {form.pendidikan === "SMA" && (
+                        <div className="field">
+                          <label>Jurusan *</label>
+                          <input
+                            value={form.jurusan}
+                            onChange={(e) => setForm({ ...form, jurusan: e.target.value })}
+                            placeholder="Contoh: IPA, IPS, TKJ, Akuntansi"
+                          />
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="field">
+                        <label>Pendidikan Terakhir *</label>
+                        <Select
+                          value={form.pendidikan}
+                          onChange={(v) => setForm({
+                            ...form,
+                            pendidikan: v,
+                            jurusan: usmanNeedsJurusan(v) ? form.jurusan : "",
+                            semester: usmanNeedsSemester(v) ? form.semester : "",
+                          })}
+                          ariaLabel="Pendidikan Terakhir"
+                          options={pendidikanEnum.map((p) => ({ value: p, label: p }))}
+                        />
+                      </div>
+
+                      {usmanNeedsJurusan(form.pendidikan) && (
+                        <div className="field">
+                          <label>Jurusan *</label>
+                          <input
+                            value={form.jurusan}
+                            onChange={(e) => setForm({ ...form, jurusan: e.target.value })}
+                            placeholder="Contoh: Teknik Informatika, Manajemen, IPA"
+                          />
+                        </div>
+                      )}
+
+                      {usmanNeedsSemester(form.pendidikan) && (
+                        <div className="field">
+                          <label>Semester Saat Ini *</label>
+                          <Select
+                            value={form.semester}
+                            onChange={(v) => setForm({ ...form, semester: v })}
+                            ariaLabel="Semester Saat Ini"
+                            options={Array.from({ length: 14 }, (_, i) => {
+                              const n = String(i + 1);
+                              return { value: n, label: `Semester ${n}` };
+                            })}
+                          />
+                        </div>
+                      )}
+
+                      {/* Pekerjaan with Autocomplete dropdown */}
+                      <div className="field" style={{ position: "relative" }} ref={(el) => { if (el) pekerjaanRef.current = el; }}>
+                        <label>Pekerjaan *</label>
+                        <div style={{ display: "flex", gap: 0 }}>
+                          <input
+                            data-pekerjaan-input
+                            value={form.pekerjaan}
+                            onChange={(e) => {
+                              setForm({ ...form, pekerjaan: e.target.value });
+                              setPekerjaanOpen(true);
+                              setPekerjaanFreeMode(true);
+                            }}
+                            onFocus={() => setPekerjaanOpen(true)}
+                            placeholder={pekerjaanFreeMode ? "Tulis pekerjaan…" : "Ketik atau pilih pekerjaan…"}
+                            style={{ flex: 1, borderRadius: "12px 0 0 12px", borderRight: "none" }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => { setPekerjaanOpen((v) => !v); setPekerjaanFreeMode(true); }}
+                            style={{ padding: "0 10px", borderRadius: "0 12px 12px 0", border: "1px solid var(--line)", background: "#f8fafc", cursor: "pointer", display: "grid", placeItems: "center", color: "var(--muted)" }}
+                            aria-label="Tampilkan opsi pekerjaan"
+                          >
+                            <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                          </button>
+                        </div>
+                        {pekerjaanOpen && (() => {
+                          const q = form.pekerjaan.toLowerCase().trim();
+                          const groups = PEKERJAAN_GROUPS.map((g) => ({
+                            ...g,
+                            filtered: g.items.filter((it) => !q || it.toLowerCase().includes(q)),
+                          })).filter((g) => g.filtered.length > 0 || !q);
+                          return (
+                            <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 100, background: "#fff", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,.08)", maxHeight: 240, overflowY: "auto", marginTop: 4 }}>
+                              {groups.length === 0 && (
+                                <div style={{ padding: "12px 14px", fontSize: 12, color: "var(--muted)" }}>Tidak ada yang cocok — lanjut ketik bebas</div>
+                              )}
+                              {groups.map((g) => (
+                                <div key={g.label}>
+                                  <div style={{ padding: "6px 14px 2px", fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--muted)", background: "#f8fafc", position: "sticky", top: 0, zIndex: 1 }}>{g.label}</div>
+                                  {g.filtered.map((item) => (
+                                    <button
+                                      key={item}
+                                      type="button"
+                                      onClick={() => { setForm({ ...form, pekerjaan: item }); setPekerjaanOpen(false); setPekerjaanFreeMode(false); }}
+                                      style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 13, background: form.pekerjaan === item ? "#fff1e6" : "transparent", border: "none", cursor: "pointer", color: form.pekerjaan === item ? "var(--primary)" : "var(--ink)" }}
+                                    >{item}</button>
+                                  ))}
+                                  {!q && (
+                                    <button
+                                      type="button"
+                                      onClick={() => { setForm({ ...form, pekerjaan: "" }); setPekerjaanOpen(false); setPekerjaanFreeMode(true); setTimeout(() => { const inp = document.querySelector<HTMLInputElement>("[data-pekerjaan-input]"); inp?.focus(); }, 50); }}
+                                      style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 14px", fontSize: 12, fontWeight: 600, background: "transparent", border: "none", color: "var(--muted)", fontStyle: "italic" }}
+                                    >+ Lainnya (ketik sendiri)…</button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
+                      </div>
+
+                      <div className="field">
+                        <label>Jabatan (opsional)</label>
+                        <input
+                          value={form.jabatan}
+                          onChange={(e) => setForm({ ...form, jabatan: e.target.value })}
+                          placeholder="Contoh: Staff IT, Supervisor, Pemilik Usaha"
+                        />
+                      </div>
+                    </>
                   )}
 
-                  <div className="field">
-                    <label>No. WhatsApp Orang Tua</label>
-                    <input
-                      value={form.noTelpOrtu}
-                      onChange={(e) => setForm({ ...form, noTelpOrtu: e.target.value })}
-                      placeholder="0812... (opsional)"
-                    />
+                  <div style={{ borderTop: "1px solid var(--line, #e2e8f0)", paddingTop: 12, display: "grid", gap: 12 }}>
+                    <div className="field">
+                      <label>Domisili Tempat Tinggal *</label>
+                      <textarea
+                        rows={2}
+                        value={form.domisiliAnak}
+                        onChange={(e) => setForm({ ...form, domisiliAnak: e.target.value })}
+                        placeholder="Alamat tempat tinggal / kos saat ini"
+                      />
+                    </div>
+
+                    <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={form.isOrtuSama}
+                        onChange={(e) => setForm({ ...form, isOrtuSama: e.target.checked })}
+                        style={{ width: 16, height: 16, accentColor: "var(--primary)" }}
+                      />
+                      Domisili orang tua sama dengan tempat tinggal saya
+                    </label>
+
+                    {!form.isOrtuSama && (
+                      <div className="field">
+                        <label>Domisili Orang Tua *</label>
+                        <textarea
+                          rows={2}
+                          value={form.domisiliOrtu}
+                          onChange={(e) => setForm({ ...form, domisiliOrtu: e.target.value })}
+                          placeholder="Alamat orang tua jika berbeda"
+                        />
+                      </div>
+                    )}
+
+                    <div className="field">
+                      <label>No. WhatsApp Orang Tua (opsional)</label>
+                      <input
+                        value={form.noTelpOrtu}
+                        onChange={(e) => setForm({ ...form, noTelpOrtu: e.target.value })}
+                        placeholder="0812..."
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                    <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setS(1)}>
+                      Kembali
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ flex: 1 }}
+                      disabled={!canNext2}
+                      onClick={() => setS(3)}
+                    >
+                      Lanjut: Review &amp; Submit
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* ── STEP 3: REVIEW, AKUN LOGIN & PERSETUJUAN ── */}
+              {s === 3 && (
+                <div style={{ display: "grid", gap: 14 }}>
+                  <div className="card" style={{ background: "var(--bg)", border: "1px solid var(--line)", padding: 14, display: "grid", gap: 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                      {form.foto ? (
+                        <img
+                          src={form.foto}
+                          alt={form.nama}
+                          style={{ width: 48, height: 48, borderRadius: "50%", objectFit: "cover", border: "1.5px solid var(--line)" }}
+                        />
+                      ) : (
+                        <div style={{ width: 48, height: 48, borderRadius: "50%", background: "#fff1e6", color: "var(--primary)", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 16 }}>
+                          {(form.nama || "A").slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: 14, color: "var(--ink)" }}>{form.nama || "(Nama)"}</div>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+                          <span className="pill pill-emerald" style={{ fontSize: 10 }}>{form.jenjang}</span>
+                          <span className="pill pill-slate" style={{ fontSize: 10 }}>{form.jenisKelamin === "L" ? "Laki-laki" : "Perempuan"}</span>
+                          <span className="pill pill-amber" style={{ fontSize: 10 }}>
+                            {form.kategoriMudaMudi === "perantauan" ? `Perantauan (${form.asalDaerah})` : "Pribumi"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 8, display: "grid", gap: 4, fontSize: 12 }}>
+                      <div className="muted">Orang Tua: <b style={{ color: "var(--ink)" }}>Ayah {form.namaAyah}</b> &bull; <b style={{ color: "var(--ink)" }}>Ibu {form.namaIbu}</b></div>
+                      <div className="muted">TTL: <b style={{ color: "var(--ink)" }}>{form.tempatLahir}, {form.tanggalLahir}</b> &bull; WA: <b style={{ color: "var(--ink)" }}>{form.noTelp}</b></div>
+                      <div className="muted">Wilayah: <b style={{ color: "var(--ink)" }}>{form.desa ? `Desa ${form.desa}` : "Daerah"}{form.kelompok ? ` · Kelompok ${form.kelompok}` : ""}</b></div>
+                      {isGenerus ? (
+                        <>
+                          <div className="muted">
+                            Pendidikan: <b style={{ color: "var(--ink)" }}>{form.pendidikan} — {form.kelas}</b>
+                            {form.pendidikan === "SMA" && form.jurusan ? <> ({form.jurusan})</> : null}
+                          </div>
+                          <div className="muted">Sekolah: <b style={{ color: "var(--ink)" }}>{form.namaSekolah}</b></div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="muted">
+                            Pendidikan Terakhir: <b style={{ color: "var(--ink)" }}>{form.pendidikan}</b>
+                            {usmanNeedsJurusan(form.pendidikan) && form.jurusan ? <> · Jurusan {form.jurusan}</> : null}
+                            {usmanNeedsSemester(form.pendidikan) && form.semester ? <> · Semester {form.semester}</> : null}
+                          </div>
+                          <div className="muted">
+                            Pekerjaan: <b style={{ color: "var(--ink)" }}>{form.pekerjaan}</b>
+                            {form.jabatan ? <> ({form.jabatan})</> : null}
+                          </div>
+                        </>
+                      )}
+                      <div className="muted">
+                        Domisili: <b style={{ color: "var(--ink)" }}>{form.domisiliAnak}</b>{" "}
+                        {form.isOrtuSama ? "(Sama dengan ortu)" : `· Ortu: ${form.domisiliOrtu}`}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Kredensial Akun Login */}
@@ -835,13 +1107,11 @@ export default function RegisterPage() {
                     padding: "14px",
                     display: "grid",
                     gap: 10,
-                    marginTop: 4,
                   }}>
                     <div style={{ fontSize: 12, fontWeight: 800, color: "var(--ink)", textTransform: "uppercase" }}>
                       Akun &amp; Kata Sandi Login
                     </div>
 
-                    {/* Google SSO Button Option */}
                     <div style={{
                       background: isGoogleLinked ? "#f0fdf4" : "var(--surface-sunken, #f8fafc)",
                       border: isGoogleLinked ? "1px solid #86efac" : "1px solid var(--line)",
@@ -936,46 +1206,28 @@ export default function RegisterPage() {
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-                    <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setS(1)}>
-                      Kembali
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      style={{ flex: 1 }}
-                      disabled={!canNext2}
-                      onClick={() => setS(3)}
-                    >
-                      Lanjut: Ringkasan
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* ── STEP 3: RINGKASAN & KONFIRMASI ── */}
-              {s === 3 && (
-                <div style={{ display: "grid", gap: 14 }}>
-                  <div className="card" style={{ background: "var(--bg)", border: "1px solid var(--line)", padding: 14, display: "grid", gap: 6 }}>
-                    <div style={{ fontWeight: 800, fontSize: 14, color: "var(--ink)" }}>
-                      {form.nama || "(Nama)"} &bull; {form.pendidikan} &bull; {form.jenisKelamin === "L" ? "Laki-laki" : "Perempuan"}
-                    </div>
-                    <div className="muted" style={{ fontSize: 12 }}>
-                      {form.tempatLahir}, {form.tanggalLahir} &bull; {form.noTelp}
-                    </div>
-                    <div className="muted" style={{ fontSize: 12 }}>
-                      {form.pekerjaan} &bull; {form.kategoriMudaMudi === "perantauan" ? `Perantauan (Asal ${form.asalDaerah})` : "Pribumi"}
-                    </div>
-                    <div className="muted" style={{ fontSize: 12 }}>
-                      Wilayah: {form.desa ? `Desa ${form.desa}` : "Daerah"} {form.kelompok ? `· Kelompok ${form.kelompok}` : ""}
-                    </div>
-                    <div className="muted" style={{ fontSize: 12 }}>
-                      Domisili: {form.domisiliAnak} {form.isOrtuSama ? "(Tinggal bersama ortu)" : `&bull; Ortu: ${form.domisiliOrtu}`}
-                    </div>
-                    <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 6, marginTop: 4, fontSize: 12 }}>
-                      Akun Login: <b>{email}</b>
-                    </div>
-                  </div>
+                  {/* Checkbox Persetujuan */}
+                  <label style={{
+                    display: "flex",
+                    gap: 10,
+                    alignItems: "flex-start",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    padding: "12px 14px",
+                    borderRadius: 12,
+                    border: persetujuan ? "1.5px solid #16a34a" : "1.5px solid var(--line, #e2e8f0)",
+                    background: persetujuan ? "#f0fdf4" : "#ffffff",
+                    lineHeight: 1.45,
+                  }}>
+                    <input
+                      type="checkbox"
+                      checked={persetujuan}
+                      onChange={(e) => setPersetujuan(e.target.checked)}
+                      style={{ width: 17, height: 17, marginTop: 2, accentColor: "var(--primary)", flexShrink: 0 }}
+                    />
+                    <span>Saya menyetujui penggunaan biodata saya untuk kelancaran kegiatan di dalam jama'ah.</span>
+                  </label>
 
                   {saveErr && (
                     <div style={{ fontSize: 12, color: "#991b1b", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "8px 10px" }}>
@@ -991,10 +1243,10 @@ export default function RegisterPage() {
                       type="button"
                       className="btn btn-primary"
                       style={{ flex: 1 }}
-                      disabled={saving}
+                      disabled={saving || !canSubmit3}
                       onClick={() => void handleRegister()}
                     >
-                      {saving ? "Menyimpan & Menyiapkan Akun…" : "Simpan & Buat Kartu Anggota"}
+                      {saving ? "Menyimpan…" : "SUBMIT"}
                     </button>
                   </div>
                 </div>
