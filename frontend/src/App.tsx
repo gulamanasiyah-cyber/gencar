@@ -6444,10 +6444,12 @@ import ProfileRequestsPage from "./features/admin/ProfileRequestsPage";
 import AdminStatistikPage from "./features/admin/AdminStatistikPage";
 import KegiatanStatistikModal from "./features/admin/KegiatanStatistikModal";
 import AdminPengumumanPage from "./features/admin/AdminPengumumanPage";
+import AdminKomunitasPage from "./features/admin/AdminKomunitasPage";
 import KenaikanKelasModal from "./features/admin/KenaikanKelasModal";
 import MemberShell from "./features/member/MemberShell";
 import type { MemberPageKey } from "./features/member/MemberShell";
 import MemberHomePage from "./features/member/MemberHomePage";
+import MemberKomunitasPage from "./features/member/MemberKomunitasPage";
 import MemberPekerjaanPage from "./features/member/MemberPekerjaanPage";
 import MemberLowonganPanel from "./features/member/MemberLowonganPanel";
 import MemberLapakPanel from "./features/member/MemberLapakPanel";
@@ -6659,6 +6661,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
       >
         {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} />}
+        {memberPage === "komunitas" && <MemberKomunitasPage me={fallbackMe} />}
         {memberPage === "pekerjaan" && <MemberPekerjaanPage me={fallbackMe} />}
         {memberPage === "profil" && <MemberProfilePage me={fallbackMe} stat={fallbackStat} kegiatan={effectiveKegiatan} onUpdate={handleProfileUpdate} onLogout={async () => { await logout(); navigate("/login", { replace: true }); }} />}
         {memberPage === "statistik" && <MemberStatPage me={fallbackMe} stat={fallbackStat} />}
@@ -6679,6 +6682,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
       >
         {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} />}
+        {memberPage === "komunitas" && <MemberKomunitasPage me={fallbackMe} />}
         {memberPage === "pekerjaan" && <MemberPekerjaanPage me={fallbackMe} />}
         {memberPage === "profil" && <MemberProfilePage me={fallbackMe} stat={fallbackStat} kegiatan={effectiveKegiatan} onUpdate={handleProfileUpdate} onLogout={async () => { await logout(); navigate("/login", { replace: true }); }} />}
         {memberPage === "statistik" && <MemberStatPage me={fallbackMe} stat={fallbackStat} />}
@@ -6694,6 +6698,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         {effectivePage === "kegiatan" && <KegiatanAdmin role={role} />}
         {effectivePage === "pengajuan" && <ProfileRequestsPage />}
         {effectivePage === "pengumuman" && <AdminPengumumanPage role={role} />}
+        {effectivePage === "komunitas" && <AdminKomunitasPage />}
         {effectivePage === "loker" && <AdminLowonganPage />}
         {effectivePage === "lapak" && <AdminLapakPage />}
         {effectivePage === "users" && <UsersManage role={role} />}

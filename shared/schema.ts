@@ -575,3 +575,69 @@ export const lapak = sqliteTable("lapak", {
 
 export type Lapak = typeof lapak.$inferSelect;
 export type NewLapak = typeof lapak.$inferInsert;
+
+// ── Hub Komunitas: Pintu Masuk Grup WA, Ajak Bareng & Kenalan Se-Minat ──
+export const komunitasGrup = sqliteTable("komunitas_grup", {
+  id: text("id").primaryKey(),
+  nama: text("nama").notNull(),
+  kategori: text("kategori", {
+    enum: ["olahraga", "kajian", "kreatif_it", "bisnis", "perantauan", "wilayah", "hobi", "lainnya"],
+  }).default("hobi").notNull(),
+  deskripsi: text("deskripsi").notNull(),
+  jadwalRutin: text("jadwal_rutin"),
+  lokasiRutin: text("lokasi_rutin"),
+  picNama: text("pic_nama"),
+  picKontak: text("pic_kontak"),
+  waLink: text("wa_link"),
+  hobiTag: text("hobi_tag"),
+  desaId: integer("desa_id").references(() => desa.id, { onDelete: "set null" }),
+  active: integer("active").default(1).notNull(),
+  createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: text("created_at").default(sql`(datetime('now'))`),
+  updatedAt: text("updated_at").default(sql`(datetime('now'))`),
+}, (table) => ({
+  activeKatIdx: index("komunitas_grup_active_kat_idx").on(table.active, table.kategori),
+}));
+
+export const komunitasMembers = sqliteTable("komunitas_members", {
+  id: text("id").primaryKey(),
+  grupId: text("grup_id").notNull().references(() => komunitasGrup.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  createdAt: text("created_at").default(sql`(datetime('now'))`),
+}, (table) => ({
+  grupUserUniqueIdx: uniqueIndex("komunitas_members_unique_idx").on(table.grupId, table.userId),
+  grupIdIdx: index("komunitas_members_grup_idx").on(table.grupId),
+}));
+
+export const ajakBareng = sqliteTable("ajak_bareng", {
+  id: text("id").primaryKey(),
+  judul: text("judul").notNull(),
+  kategori: text("kategori", {
+    enum: ["olahraga", "nebeng", "belajar", "nongkrong", "kajian", "lainnya"],
+  }).default("lainnya").notNull(),
+  deskripsi: text("deskripsi").notNull(),
+  tanggal: text("tanggal").notNull(),
+  jam: text("jam"),
+  lokasi: text("lokasi").notNull(),
+  kuota: integer("kuota").default(6).notNull(),
+  kontakWa: text("kontak_wa").notNull(),
+  authorId: text("author_id").references(() => users.id, { onDelete: "cascade" }),
+  status: text("status", { enum: ["open", "closed"] }).default("open").notNull(),
+  createdAt: text("created_at").default(sql`(datetime('now'))`),
+  updatedAt: text("updated_at").default(sql`(datetime('now'))`),
+}, (table) => ({
+  statusTglIdx: index("ajak_bareng_status_tgl_idx").on(table.status, table.tanggal),
+}));
+
+export const ajakBarengPeserta = sqliteTable("ajak_bareng_peserta", {
+  id: text("id").primaryKey(),
+  ajakId: text("ajak_id").notNull().references(() => ajakBareng.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  createdAt: text("created_at").default(sql`(datetime('now'))`),
+}, (table) => ({
+  ajakUserUniqueIdx: uniqueIndex("ajak_bareng_peserta_unique_idx").on(table.ajakId, table.userId),
+  ajakIdIdx: index("ajak_bareng_peserta_ajak_idx").on(table.ajakId),
+}));
+
+export type KomunitasGrup = typeof komunitasGrup.$inferSelect;
+export type AjakBareng = typeof ajakBareng.$inferSelect;

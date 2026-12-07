@@ -87,3 +87,42 @@ INSERT OR IGNORE INTO lapak (
   ('lpk-stg-02', 'Jasa Instal Ulang Laptop & Servis Ringan', 'jasa', 'Terima instal Windows/Office, upgrade SSD/RAM, bersihkan kipas laptop lemot. Bisa antar-jemput area Cengkareng.', 'Mulai Rp 50.000', 'Cengkareng Barat 1', '081234560001', NULL, 'usr-stg-member1', 0),
   ('lpk-stg-03', 'Les Privat Matematika & Akuntansi SMP-SMA', 'les_privat', 'Bimbingan belajar privat 1-on-1 untuk persiapan ulangan dan ujian sekolah. Jadwal fleksibel sore atau akhir pekan.', 'Rp 60.000 / sesi', 'Cengkareng & Kapuk', '081234560002', NULL, 'usr-stg-member2', 0),
   ('lpk-stg-04', 'Jasa Desain Poster, Banner & Undangan Digital', 'desain_foto', 'Desain cepat untuk kebutuhan UMKM, poster kegiatan masjid, feed Instagram, hingga undangan digital.', 'Mulai Rp 35.000', 'Online / Se-Jakarta Barat', '@gencar.design', NULL, 'usr-stg-admin', 0);
+
+-- Update hobi member staging agar fitur "Cocok Hobimu" & "Teman Se-Minat" langsung terasa
+UPDATE generus SET hobi = '["olahraga","teknologi"]' WHERE id = 'gen-stg-01';
+UPDATE generus SET hobi = '["literasi","kuliner"]' WHERE id = 'gen-stg-02';
+UPDATE generus SET hobi = '["olahraga","gaming"]' WHERE id = 'gen-stg-03';
+UPDATE generus SET hobi = '["seni","musik"]' WHERE id = 'gen-stg-04';
+UPDATE generus SET hobi = '["olahraga","traveling"]' WHERE id = 'gen-stg-05';
+UPDATE generus SET hobi = '["teknologi","gaming"]' WHERE id = 'gen-stg-07';
+UPDATE generus SET hobi = '["kuliner","olahraga"]' WHERE id = 'gen-stg-10';
+
+-- Hub Komunitas: Pintu Masuk Grup WA & Lingkar Minat
+INSERT OR IGNORE INTO komunitas_grup (
+  id, nama, kategori, deskripsi, jadwal_rutin, lokasi_rutin, pic_nama, pic_kontak, wa_link, hobi_tag, active, created_by
+) VALUES
+  ('grp-stg-01', 'Futsal & Olahraga Cengkareng', 'olahraga', 'Grup koordinasi main futsal, badminton, dan lari pagi bareng muda-mudi se-Daerah Cengkareng.', 'Sabtu, 08.00 WIB', 'GOR Cengkareng', 'Mas Rizky', '081234560001', 'https://chat.whatsapp.com/GencarFutsalStaging', 'olahraga', 1, 'usr-stg-admin'),
+  ('grp-stg-02', 'Lingkar IT, Desain & Kreatif', 'kreatif_it', 'Sharing coding, desain grafis, video editing, dan peluang project freelance bareng anak muda Gencar.', 'Kamis Malam, 20.00 WIB (Online)', 'Discord / Zoom', 'Rizky Pratama', '081234560001', 'https://chat.whatsapp.com/GencarITStaging', 'teknologi', 1, 'usr-stg-admin'),
+  ('grp-stg-03', 'Warga Perantauan Cengkareng', 'perantauan', 'Wadah silaturahmi, info kost, dan saling bantu sesama muda-mudi perantauan di area Cengkareng.', 'Bulanan (Fleksibel)', 'Cengkareng Barat', 'Ilham Maulana', '081234560010', 'https://chat.whatsapp.com/GencarPerantauanStaging', NULL, 1, 'usr-stg-admin'),
+  ('grp-stg-04', 'Kajian & Tahfidz Muda-Mudi', 'kajian', 'Grup setoran hafalan, tanya-jawab ilmu agama, dan pengingat jadwal sambung rutin.', 'Rabu & Ahad', 'Masjid Al-Ikhlas', 'Admin Daerah', '081234560001', 'https://chat.whatsapp.com/GencarKajianStaging', 'literasi', 1, 'usr-stg-admin');
+
+INSERT OR IGNORE INTO komunitas_members (id, grup_id, user_id) VALUES
+  ('km-stg-01', 'grp-stg-01', 'usr-stg-member1'),
+  ('km-stg-02', 'grp-stg-01', 'usr-stg-member10'),
+  ('km-stg-03', 'grp-stg-02', 'usr-stg-member1'),
+  ('km-stg-04', 'grp-stg-03', 'usr-stg-member10');
+
+-- Papan Ajak Bareng
+INSERT OR IGNORE INTO ajak_bareng (
+  id, judul, kategori, deskripsi, tanggal, jam, lokasi, kuota, kontak_wa, author_id, status
+) VALUES
+  ('ajk-stg-01', 'Futsal Santai Sabtu Pagi (Patungan Lapangan)', 'olahraga', 'Cari teman main futsal 2 jam, patungan sekitar Rp 20rb/orang. Bawa sepatu & air minum sendiri ya!', '2026-12-12', '08:00', 'GOR Cengkareng Lapangan B', 10, '081234560001', 'usr-stg-member1', 'open'),
+  ('ajk-stg-02', 'Nebeng Bareng ke Sambung Akhir Tahun dari Kapuk', 'nebeng', 'Ada 3 kursi kosong di motor/mobil berangkat bareng dari area Kapuk Raya jam 18.30 WIB.', '2026-12-20', '18:30', 'Titik Kumpul Masjid Kapuk 1', 4, '081234560002', 'usr-stg-member2', 'open'),
+  ('ajk-stg-03', 'Ngopi & Sharing Bikin Portofolio Desain/Web', 'belajar', 'Yang mau belajar bikin CV/portofolio atau tanya-tanya kerja di bidang IT/Desain yuk kumpul santai.', '2026-12-14', '16:00', 'Warkop & Kedai Cengkareng Barat', 6, '081234560010', 'usr-stg-member10', 'open');
+
+INSERT OR IGNORE INTO ajak_bareng_peserta (id, ajak_id, user_id) VALUES
+  ('ajp-stg-01', 'ajk-stg-01', 'usr-stg-member1'),
+  ('ajp-stg-02', 'ajk-stg-01', 'usr-stg-member10'),
+  ('ajp-stg-03', 'ajk-stg-02', 'usr-stg-member2'),
+  ('ajp-stg-04', 'ajk-stg-03', 'usr-stg-member10'),
+  ('ajp-stg-05', 'ajk-stg-03', 'usr-stg-member1');

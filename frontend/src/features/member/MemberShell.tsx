@@ -3,10 +3,11 @@ import { Users, User, BarChart3, LogOut, Home, HelpCircle, Briefcase } from "luc
 import type { MemberIdentity } from "./types";
 import { startMemberTour } from "../../lib/tours/tourMember";
 
-export type MemberPageKey = "beranda" | "pekerjaan" | "profil" | "statistik";
+export type MemberPageKey = "beranda" | "komunitas" | "pekerjaan" | "profil" | "statistik";
 
 const NAV: { key: MemberPageKey; label: string; icon: typeof Home; id?: string }[] = [
   { key: "beranda", label: "Beranda", icon: Home },
+  { key: "komunitas", label: "Komunitas", icon: Users },
   { key: "pekerjaan", label: "Loker", icon: Briefcase, id: "tour-member-nav-pekerjaan" },
   { key: "profil", label: "Profil", icon: User },
   { key: "statistik", label: "Statistik", icon: BarChart3 },
