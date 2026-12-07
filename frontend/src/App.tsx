@@ -479,7 +479,7 @@ type StatFilter = {
   jenisKelamin: "semua" | "L" | "P";
 };
 
-function StatistikPage({ role }: { role: AdminRole }) {
+export function LegacyStatistikPage({ role }: { role: AdminRole }) {
   const [f, setF] = useState<StatFilter>({ waktu: "bulanan", wilayah: "semua", kategori: "semua", kategoriMudaMudi: "semua", jenisKelamin: "semua" });
   const isMobile = useIsMobile();
   const [live, setLive] = useState<{
@@ -4397,6 +4397,7 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
   const [editingKegiatan, setEditingKegiatan] = useState<Kegiatan | null>(null);
   const [multiHari, setMultiHari] = useState(false);
   const [absensiKegiatan, setAbsensiKegiatan] = useState<Kegiatan | null>(null);
+  const [statistikKegiatan, setStatistikKegiatan] = useState<Kegiatan | null>(null);
   const [deletingKegiatan, setDeletingKegiatan] = useState<Kegiatan | null>(null);
   const [detailKegiatan, setDetailKegiatan] = useState<Kegiatan | null>(null);
   const [rejectingPeserta, setRejectingPeserta] = useState<{ kegiatanId: string; pesertaId: string } | null>(null);
@@ -4787,6 +4788,9 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
               <button className="btn btn-ghost row-icon-btn" aria-label="Lihat Absensi" title="Lihat Absensi" onClick={() => setAbsensiKegiatan(k)}>
                 <IcoUsers size={15} />
               </button>
+              <button className="btn btn-ghost row-icon-btn" aria-label="Statistik Kehadiran" title="Statistik Kehadiran" onClick={() => setStatistikKegiatan(k)} style={{ color: "var(--primary)" }}>
+                <IcoBarChart size={15} />
+              </button>
               {(role === "admin_daerah" || (role === "admin_desa" && k.desaId != null && k.desaId === user?.desaId) || (role === "admin_kelompok" && k.kelompokId != null && k.kelompokId === user?.kelompokId)) && (
                 <>
                   <button className="btn btn-ghost row-icon-btn" aria-label="Edit" title="Edit" onClick={() => { setEditingKegiatan(k); setGpsLat(k.lat != null ? String(k.lat) : ""); setGpsLng(k.lng != null ? String(k.lng) : ""); setShowForm(true); }}>
@@ -5134,6 +5138,14 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
 
       {absensiKegiatan && (
         <AbsensiViewerModal kegiatan={absensiKegiatan} onClose={() => setAbsensiKegiatan(null)} />
+      )}
+
+      {statistikKegiatan && (
+        <KegiatanStatistikModal
+          kegiatanId={statistikKegiatan.id}
+          kegiatanJudul={statistikKegiatan.judul}
+          onClose={() => setStatistikKegiatan(null)}
+        />
       )}
 
       {deletingKegiatan && (
@@ -6354,6 +6366,8 @@ function AddWilayahForm({
 
 import CmsPage from "./features/cms/CmsPage";
 import ProfileRequestsPage from "./features/admin/ProfileRequestsPage";
+import AdminStatistikPage from "./features/admin/AdminStatistikPage";
+import KegiatanStatistikModal from "./features/admin/KegiatanStatistikModal";
 import MemberShell from "./features/member/MemberShell";
 import type { MemberPageKey } from "./features/member/MemberShell";
 import MemberHomePage from "./features/member/MemberHomePage";
@@ -6573,7 +6587,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         {effectivePage === "wilayah" && <WilayahPage role={role} />}
         {effectivePage === "qr" && <QrWilayahPage role={role} />}
         {effectivePage === "cms" && <CmsPage role={role} />}
-        {effectivePage === "statistik" && <StatistikPage role={role} />}
+        {effectivePage === "statistik" && <AdminStatistikPage role={role} />}
       </AdminShell>
     </>
   );

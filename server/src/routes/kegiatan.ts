@@ -209,6 +209,236 @@ r.get("/:id/peserta", async (c) => {
   return c.json({ total: result.length, hadir: result.filter((r) => r.status === "hadir").length, izin: result.filter((r) => r.status === "izin").length, alpha: result.filter((r) => r.status === "alpha").length, belum: result.filter((r) => r.status === "belum").length, peserta: result });
 });
 
+function parseTimestampMs(ts: string | null | undefined): number | null {
+  if (!ts) return null;
+  const s = ts.trim();
+  if (!s) return null;
+  const iso = s.includes("T") ? s : s.replace(" ", "T") + "Z";
+  const ms = Date.parse(iso);
+  return isNaN(ms) ? null : ms;
+}
+
+function calcLateMinutesWib(tanggal: string | null | undefined, jamMulai: string | null | undefined, ts: string | null | undefined): { lateMin: number | null; jamAbsen: string | null } {
+  const absMs = parseTimestampMs(ts);
+  if (absMs == null) return { lateMin: null, jamAbsen: null };
+  const wibAbs = new Date(absMs + 7 * 60 * 60 * 1000);
+  const jamAbsen = `${String(wibAbs.getUTCHours()).padStart(2, "0")}:${String(wibAbs.getUTCMinutes()).padStart(2, "0")}`;
+  if (!tanggal || !jamMulai) return { lateMin: null, jamAbsen };
+  const m = jamMulai.match(/(\d{1,2})[:.](\d{2})/);
+  if (!m) return { lateMin: null, jamAbsen };
+  const hh = String(Number(m[1])).padStart(2, "0");
+  const mm = String(Number(m[2])).padStart(2, "0");
+  const startMs = Date.parse(`${tanggal}T${hh}:${mm}:00+07:00`);
+  if (isNaN(startMs)) return { lateMin: null, jamAbsen };
+  const diffMin = Math.round((absMs - startMs) / 60000);
+  return { lateMin: diffMin, jamAbsen };
+}
+
+r.get("/:id/statistik", async (c) => {
+  const id = c.req.param("id");
+  const db = getDb(c.env);
+  const keg: any = await db.query.kegiatan.findFirst({ where: eq(kegiatan.id, id) });
+  if (!keg) return c.json({ error: "Kegiatan tidak ditemukan" }, 404);
+
+  const absRows = await db
+    .select({
+      id: absensi.id,
+      generusId: absensi.generusId,
+      keterangan: absensi.keterangan,
+      catatan: absensi.catatan,
+      izinSumber: absensi.izinSumber,
+      timestamp: absensi.timestamp,
+      qrWilayahLevel: absensi.qrWilayahLevel,
+      isGpsValid: absensi.isGpsValid,
+      nama: generus.nama,
+      jenisKelamin: generus.jenisKelamin,
+      kategori: generus.kategori,
+      kategoriMudaMudi: generus.kategoriMudaMudi,
+      pendidikan: generus.pendidikan,
+      kelas: generus.kelas,
+      desaNama: desa.nama,
+      kelompokNama: kelompok.nama,
+    })
+    .from(absensi)
+    .innerJoin(generus, eq(absensi.generusId, generus.id))
+    .leftJoin(desa, eq(sql`COALESCE(${absensi.desaId}, ${generus.desaId})`, desa.id))
+    .leftJoin(kelompok, eq(sql`COALESCE(${absensi.kelompokId}, ${generus.kelompokId})`, kelompok.id))
+    .where(eq(absensi.kegiatanId, id));
+
+  // Hitung target sasaran peserta
+  const pesertaEntries = await db.select().from(kegiatanPeserta).where(and(eq(kegiatanPeserta.kegiatanId, id), eq(kegiatanPeserta.status, "approved")));
+  let totalTarget = 0;
+  if (pesertaEntries.length > 0) {
+    const targetIds = new Set<string>();
+    const dIds = pesertaEntries.filter((p) => p.desaId).map((p) => p.desaId!);
+    const kIds = pesertaEntries.filter((p) => p.kelompokId).map((p) => p.kelompokId!);
+    pesertaEntries.filter((p) => p.generusId).forEach((p) => targetIds.add(p.generusId!));
+    if (dIds.length > 0) {
+      const gRows = await db.select({ id: generus.id }).from(generus).where(and(eq(generus.isGenerus, 1), inList(generus.desaId, dIds)));
+      gRows.forEach((g) => targetIds.add(g.id));
+    }
+    if (kIds.length > 0) {
+      const gRows = await db.select({ id: generus.id }).from(generus).where(and(eq(generus.isGenerus, 1), inList(generus.kelompokId, kIds)));
+      gRows.forEach((g) => targetIds.add(g.id));
+    }
+    totalTarget = targetIds.size;
+  } else {
+    const tConds: any[] = [
+      eq(generus.isGenerus, 1),
+      sql`${generus.id} NOT IN (SELECT generus_id FROM users WHERE generus_id IS NOT NULL AND role IN ('admin_daerah', 'admin_desa', 'admin_kelompok'))`,
+    ];
+    if (keg.kelompokId != null) tConds.push(eq(generus.kelompokId, keg.kelompokId));
+    else if (keg.desaId != null) tConds.push(eq(generus.desaId, keg.desaId));
+    const cntRes = await db.select({ count: sql<number>`count(*)` }).from(generus).where(and(...tConds));
+    totalTarget = Number(cntRes[0]?.count || 0);
+  }
+
+  let hadir = 0, izin = 0, alpha = 0;
+  let tepatWaktu = 0, telatCount = 0, sumTelat = 0, maxTelatMenit = 0;
+  let qrCount = 0, manualCount = 0;
+  const arrivalBuckets: Record<string, number> = {
+    "Sebelum Mulai": 0,
+    "Tepat (0–5 mnt)": 0,
+    "Telat 6–15 mnt": 0,
+    "Telat 16–30 mnt": 0,
+    "Telat > 30 mnt": 0,
+  };
+
+  type GroupStat = { hadir: number; izin: number; alpha: number; total: number; desa?: string };
+  const desaMap = new Map<string, GroupStat>();
+  const kelompokMap = new Map<string, GroupStat>();
+  const genderMap = new Map<string, GroupStat>();
+  const jenjangMap = new Map<string, GroupStat>();
+  const mudaMudiMap = new Map<string, GroupStat>();
+
+  const daftarTelat: { nama: string; desa: string; kelompok: string; jamAbsen: string; telatMenit: number }[] = [];
+  const daftarIzin: { nama: string; desa: string; kelompok: string; catatan: string; izinSumber: string | null }[] = [];
+  const daftarAlpha: { nama: string; desa: string; kelompok: string }[] = [];
+
+  const bump = (map: Map<string, GroupStat>, key: string, status: string, desaLabel?: string) => {
+    const cur = map.get(key) || { hadir: 0, izin: 0, alpha: 0, total: 0, desa: desaLabel };
+    cur.total += 1;
+    if (status === "hadir") cur.hadir += 1;
+    else if (status === "izin") cur.izin += 1;
+    else if (status === "alpha") cur.alpha += 1;
+    map.set(key, cur);
+  };
+
+  const jamRef = keg.jamMulai || keg.jam || null;
+
+  for (const row of absRows) {
+    const status = row.keterangan || "hadir";
+    const dName = row.desaNama || "Tanpa Desa";
+    const kName = row.kelompokNama || "Tanpa Kelompok";
+    const gLabel = row.jenisKelamin === "P" ? "Perempuan" : "Laki-laki";
+    const jLabel = row.kategori === "USMAN" || row.kategori === "Usia Mandiri" ? "USMAN" : "Generus";
+    const mmLabel = String(row.kategoriMudaMudi || "").toLowerCase() === "perantauan" ? "Perantauan" : "Pribumi";
+
+    bump(desaMap, dName, status);
+    bump(kelompokMap, `${kName}__${dName}`, status, dName);
+    bump(genderMap, gLabel, status);
+    bump(jenjangMap, jLabel, status);
+    bump(mudaMudiMap, mmLabel, status);
+
+    if (status === "hadir") {
+      hadir += 1;
+      if (row.qrWilayahLevel) qrCount += 1;
+      else manualCount += 1;
+
+      const { lateMin, jamAbsen } = calcLateMinutesWib(keg.tanggal, jamRef, row.timestamp);
+      if (lateMin != null) {
+        if (lateMin <= 0) {
+          tepatWaktu += 1;
+          arrivalBuckets["Sebelum Mulai"] += 1;
+        } else if (lateMin <= 5) {
+          tepatWaktu += 1;
+          arrivalBuckets["Tepat (0–5 mnt)"] += 1;
+        } else {
+          telatCount += 1;
+          sumTelat += lateMin;
+          if (lateMin > maxTelatMenit) maxTelatMenit = lateMin;
+          if (lateMin <= 15) arrivalBuckets["Telat 6–15 mnt"] += 1;
+          else if (lateMin <= 30) arrivalBuckets["Telat 16–30 mnt"] += 1;
+          else arrivalBuckets["Telat > 30 mnt"] += 1;
+          daftarTelat.push({ nama: row.nama, desa: dName, kelompok: kName, jamAbsen: jamAbsen || "—", telatMenit: lateMin });
+        }
+      }
+    } else if (status === "izin") {
+      izin += 1;
+      daftarIzin.push({ nama: row.nama, desa: dName, kelompok: kName, catatan: row.catatan || "—", izinSumber: row.izinSumber || null });
+    } else if (status === "alpha") {
+      alpha += 1;
+      daftarAlpha.push({ nama: row.nama, desa: dName, kelompok: kName });
+    }
+  }
+
+  daftarTelat.sort((a, b) => b.telatMenit - a.telatMenit);
+
+  const totalTercatat = absRows.length;
+  const belumAbsen = Math.max(0, totalTarget - totalTercatat);
+  const hadirRate = totalTercatat > 0 ? Math.round((hadir / totalTercatat) * 100) : 0;
+  const partisipasiRate = totalTarget > 0 ? Math.round((hadir / totalTarget) * 100) : hadirRate;
+  const evaluatedArrival = tepatWaktu + telatCount;
+  const persenTepatWaktu = evaluatedArrival > 0 ? Math.round((tepatWaktu / evaluatedArrival) * 100) : 100;
+  const rataRataTelatMenit = telatCount > 0 ? Math.round(sumTelat / telatCount) : 0;
+
+  const toRankedList = (map: Map<string, GroupStat>, stripKeySuffix = false) =>
+    Array.from(map.entries())
+      .map(([k, v]) => ({
+        name: stripKeySuffix ? k.split("__")[0] : k,
+        desa: v.desa,
+        hadir: v.hadir,
+        izin: v.izin,
+        alpha: v.alpha,
+        total: v.total,
+        rate: v.total > 0 ? Math.round((v.hadir / v.total) * 100) : 0,
+      }))
+      .sort((a, b) => b.rate - a.rate || b.hadir - a.hadir);
+
+  return c.json({
+    kegiatan: {
+      id: keg.id,
+      judul: keg.judul,
+      tanggal: keg.tanggal,
+      tanggalSelesai: keg.tanggalSelesai,
+      jamMulai: keg.jamMulai || keg.jam,
+      jamSelesai: keg.jamSelesai,
+      lokasi: keg.lokasi,
+      kategoriAcara: keg.kategoriAcara,
+    },
+    summary: {
+      totalTarget,
+      totalTercatat,
+      belumAbsen,
+      hadir,
+      izin,
+      alpha,
+      hadirRate,
+      partisipasiRate,
+    },
+    keterlambatan: {
+      tepatWaktu,
+      telatCount,
+      persenTepatWaktu,
+      rataRataTelatMenit,
+      maxTelatMenit,
+      distribusiKedatangan: Object.entries(arrivalBuckets).map(([name, value]) => ({ name, value })),
+      daftarTelat,
+    },
+    metode: [
+      { name: "Scan QR", value: qrCount },
+      { name: "Manual / Pengurus", value: manualCount },
+    ].filter((m) => m.value > 0),
+    byDesa: toRankedList(desaMap),
+    byKelompok: toRankedList(kelompokMap, true),
+    byGender: toRankedList(genderMap),
+    byJenjang: toRankedList(jenjangMap),
+    byMudaMudi: toRankedList(mudaMudiMap),
+    daftarIzin,
+    daftarAlpha,
+  });
+});
+
 r.put("/:id", async (c) => {
   const id = c.req.param("id");
   const session = c.get("user" as any) as any;
