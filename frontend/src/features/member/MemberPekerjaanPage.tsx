@@ -84,8 +84,9 @@ export default function MemberPekerjaanPage({ me }: { me: MemberIdentity }) {
         style={{
           display: "grid",
           gridTemplateColumns: "1fr 1fr",
-          gap: 8,
-          background: "var(--surface-2, #f1f5f9)",
+          gap: 6,
+          background: "rgba(180, 120, 80, 0.08)",
+          border: "1px solid var(--line, #e8ddd0)",
           padding: 5,
           borderRadius: 14,
         }}

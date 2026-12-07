@@ -934,6 +934,7 @@ function AdminShell({
     { key: "pengajuan", label: "Pengajuan", icon: <IcoFileCheck />, badge: pendingCount },
     { key: "pengumuman", label: "Pengumuman", icon: <IcoMegaphone /> },
     { key: "loker", label: "Loker", icon: <IcoBriefcase />, badge: lokerReviewCount },
+    { key: "lapak", label: "Lapak Warga", icon: <IcoStore /> },
     { key: "users", label: "User", icon: <IcoShield /> },
     ...(role === "admin_daerah" ? [{ key: "wilayah", label: "Wilayah", icon: <IcoMapPin /> }] : []),
     { key: "qr", label: "QR Wilayah", icon: <IcoQr /> },
@@ -951,13 +952,14 @@ function AdminShell({
   const mobileMoreItems = [
     { key: "pengumuman", label: "Pengumuman", desc: "Info resmi & polling", icon: <IcoMegaphone size={20} /> },
     { key: "loker", label: "Loker", desc: "Lowongan kerja & moderasi", icon: <IcoBriefcase size={20} /> },
+    { key: "lapak", label: "Lapak Warga", desc: "Usaha & jasa warga", icon: <IcoStore size={20} /> },
     { key: "users", label: "User Admin", desc: "Kelola akun & peran", icon: <IcoShield size={20} /> },
     ...(role === "admin_daerah" ? [{ key: "wilayah", label: "Wilayah", desc: "Desa & kelompok", icon: <IcoMapPin size={20} /> }] : []),
     { key: "qr", label: "QR Wilayah", desc: "Kartu presensi QR", icon: <IcoQr size={20} /> },
     { key: "statistik", label: "Statistik", desc: "Data & grafik muda-mudi", icon: <IcoBarChart size={20} /> },
   ];
 
-  const moreNavKeys = ["pengumuman", "loker", "users", "wilayah", "qr", "statistik"];
+  const moreNavKeys = ["pengumuman", "loker", "lapak", "users", "wilayah", "qr", "statistik"];
   const isMoreActive = moreNavKeys.includes(page);
 
   return (
@@ -6486,6 +6488,20 @@ function AdminLowonganPage() {
   );
 }
 
+function AdminLapakPage() {
+  return (
+    <div style={{ display: "grid", gap: 16 }}>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">Lapak Warga</h1>
+          <p className="page-sub">Tambah, kelola, dan moderasi direktori usaha &amp; jasa warga se-Daerah.</p>
+        </div>
+      </div>
+      <MemberLapakPanel mode="admin" />
+    </div>
+  );
+}
+
 /** Map stats mentah dari GET /api/generus/:id ke bentuk MemberKehadiran untuk halaman member. */
 function mapMemberStats(s: any): MemberKehadiran {
   return {
@@ -6679,6 +6695,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         {effectivePage === "pengajuan" && <ProfileRequestsPage />}
         {effectivePage === "pengumuman" && <AdminPengumumanPage role={role} />}
         {effectivePage === "loker" && <AdminLowonganPage />}
+        {effectivePage === "lapak" && <AdminLapakPage />}
         {effectivePage === "users" && <UsersManage role={role} />}
         {effectivePage === "wilayah" && <WilayahPage role={role} />}
         {effectivePage === "qr" && <QrWilayahPage role={role} />}
