@@ -42,6 +42,217 @@ function buildWhereClause(session: any, search?: string, _ignoreRoleRestriction?
 
 r.use("/*", requireAuth());
 
+function parseKelasNumber(rawKelas?: string | null, rawPendidikan?: string | null): number | null {
+  const k = String(rawKelas ?? "").trim().toLowerCase();
+  if (!k) return null;
+  const numMatch = k.match(/\b(1[0-2]|[7-9])\b/);
+  if (numMatch) return Number(numMatch[1]);
+  if (/\bxii\b/.test(k)) return 12;
+  if (/\bxi\b/.test(k)) return 11;
+  if (/\bx\b/.test(k)) return 10;
+  if (/\bix\b/.test(k)) return 9;
+  if (/\bviii\b/.test(k)) return 8;
+  if (/\bvii\b/.test(k)) return 7;
+  // Handle "1 SMP" / "2 SMA" style
+  const pend = String(rawPendidikan ?? "").toLowerCase();
+  const shortMatch = k.match(/\b([1-3])\b/);
+  if (shortMatch) {
+    const n = Number(shortMatch[1]);
+    if (k.includes("smp") || pend.includes("smp")) return 6 + n;
+    if (k.includes("sma") || k.includes("smk") || k.includes("ma") || pend.includes("sma")) return 9 + n;
+  }
+  return null;
+}
+
+function computePromotion(row: {
+  kelas?: string | null;
+  pendidikan?: string | null;
+  kategori?: string | null;
+  kategoriUsia?: string | null;
+}, luluskanKelas12: boolean) {
+  // Skip yang sudah USMAN
+  if (row.kategori === "USMAN" || row.kategori === "Usia Mandiri") return null;
+  const grade = parseKelasNumber(row.kelas, row.pendidikan);
+  if (!grade || grade < 7 || grade > 12) return null;
+
+  if (grade === 7) {
+    return {
+      groupKey: "7->8",
+      fromLabel: "SMP · Kelas 7",
+      toLabel: "SMP · Kelas 8",
+      nextKelas: "Kelas 8",
+      nextPendidikan: "SMP",
+      nextKategori: "Generus",
+      nextKategoriUsia: "SMP",
+    };
+  }
+  if (grade === 8) {
+    return {
+      groupKey: "8->9",
+      fromLabel: "SMP · Kelas 8",
+      toLabel: "SMP · Kelas 9",
+      nextKelas: "Kelas 9",
+      nextPendidikan: "SMP",
+      nextKategori: "Generus",
+      nextKategoriUsia: "SMP",
+    };
+  }
+  if (grade === 9) {
+    return {
+      groupKey: "9->10",
+      fromLabel: "SMP · Kelas 9",
+      toLabel: "SMA · Kelas 10",
+      nextKelas: "Kelas 10",
+      nextPendidikan: "SMA",
+      nextKategori: "Generus",
+      nextKategoriUsia: "SMA",
+    };
+  }
+  if (grade === 10) {
+    return {
+      groupKey: "10->11",
+      fromLabel: "SMA · Kelas 10",
+      toLabel: "SMA · Kelas 11",
+      nextKelas: "Kelas 11",
+      nextPendidikan: "SMA",
+      nextKategori: "Generus",
+      nextKategoriUsia: "SMA",
+    };
+  }
+  if (grade === 11) {
+    return {
+      groupKey: "11->12",
+      fromLabel: "SMA · Kelas 11",
+      toLabel: "SMA · Kelas 12",
+      nextKelas: "Kelas 12",
+      nextPendidikan: "SMA",
+      nextKategori: "Generus",
+      nextKategoriUsia: "SMA",
+    };
+  }
+  if (grade === 12 && luluskanKelas12) {
+    return {
+      groupKey: "12->USMAN",
+      fromLabel: "SMA · Kelas 12",
+      toLabel: "USMAN (Lulus SMA)",
+      nextKelas: null,
+      nextPendidikan: "SMA",
+      nextKategori: "USMAN",
+      nextKategoriUsia: "Mandiri",
+    };
+  }
+  return null;
+}
+
+r.get("/naik-kelas/preview", async (c) => {
+  const session = c.get("user" as any) as any;
+  if (!["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role)) {
+    return c.json({ error: "Hanya admin yang dapat mengakses kenaikan kelas" }, 403);
+  }
+  const luluskanKelas12 = c.req.query("luluskanKelas12") !== "0" && c.req.query("luluskanKelas12") !== "false";
+  const db = getDb(c.env);
+
+  const conds: any[] = [
+    eq(generus.isGenerus, 1),
+    isNotNull(generus.kelas),
+    sql`${generus.id} NOT IN (SELECT generus_id FROM users WHERE generus_id IS NOT NULL AND role IN ('admin_daerah', 'admin_desa', 'admin_kelompok'))`,
+  ];
+  if (session.role === "admin_desa" && session.desaId) conds.push(eq(generus.desaId, session.desaId));
+  if (session.role === "admin_kelompok" && session.kelompokId) conds.push(eq(generus.kelompokId, session.kelompokId));
+
+  const rows = await db
+    .select({
+      id: generus.id,
+      nama: generus.nama,
+      nomorUnik: generus.nomorUnik,
+      kelas: generus.kelas,
+      pendidikan: generus.pendidikan,
+      kategori: generus.kategori,
+      kategoriUsia: generus.kategoriUsia,
+      desaNama: desa.nama,
+      kelompokNama: kelompok.nama,
+    })
+    .from(generus)
+    .leftJoin(desa, eq(generus.desaId, desa.id))
+    .leftJoin(kelompok, eq(generus.kelompokId, kelompok.id))
+    .where(and(...conds));
+
+  const candidates: any[] = [];
+  const summary: Record<string, number> = {};
+
+  for (const row of rows) {
+    const promo = computePromotion(row, luluskanKelas12);
+    if (!promo) continue;
+    summary[promo.groupKey] = (summary[promo.groupKey] || 0) + 1;
+    candidates.push({
+      id: row.id,
+      nama: row.nama,
+      nomorUnik: row.nomorUnik,
+      desaNama: row.desaNama || "—",
+      kelompokNama: row.kelompokNama || "—",
+      currentKelas: row.kelas,
+      currentPendidikan: row.pendidikan,
+      ...promo,
+    });
+  }
+
+  candidates.sort((a, b) => a.groupKey.localeCompare(b.groupKey) || a.nama.localeCompare(b.nama));
+  return c.json({ candidates, total: candidates.length, summary });
+});
+
+r.post("/naik-kelas/apply", async (c) => {
+  const session = c.get("user" as any) as any;
+  if (!["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role)) {
+    return c.json({ error: "Hanya admin yang dapat menjalankan kenaikan kelas" }, 403);
+  }
+  const body: any = await c.req.json().catch(() => ({}));
+  const ids: string[] = Array.isArray(body.ids) ? body.ids.map((x: any) => String(x)).filter(Boolean) : [];
+  const luluskanKelas12 = body.luluskanKelas12 !== false;
+
+  if (ids.length === 0) return c.json({ error: "Pilih minimal 1 anggota untuk dinaikkan" }, 400);
+
+  const db = getDb(c.env);
+  const conds: any[] = [
+    eq(generus.isGenerus, 1),
+    isNotNull(generus.kelas),
+  ];
+  if (session.role === "admin_desa" && session.desaId) conds.push(eq(generus.desaId, session.desaId));
+  if (session.role === "admin_kelompok" && session.kelompokId) conds.push(eq(generus.kelompokId, session.kelompokId));
+
+  const rows = await db
+    .select({
+      id: generus.id,
+      kelas: generus.kelas,
+      pendidikan: generus.pendidikan,
+      kategori: generus.kategori,
+      kategoriUsia: generus.kategoriUsia,
+    })
+    .from(generus)
+    .where(and(...conds));
+
+  const idSet = new Set(ids);
+  let updatedCount = 0;
+
+  for (const row of rows) {
+    if (!idSet.has(row.id)) continue;
+    const promo = computePromotion(row, luluskanKelas12);
+    if (!promo) continue;
+    await db
+      .update(generus)
+      .set({
+        kelas: promo.nextKelas,
+        pendidikan: promo.nextPendidikan,
+        kategori: promo.nextKategori,
+        kategoriUsia: promo.nextKategoriUsia as any,
+        updatedAt: sql`(datetime('now'))`,
+      } as any)
+      .where(eq(generus.id, row.id));
+    updatedCount++;
+  }
+
+  return c.json({ ok: true, updatedCount });
+});
+
 r.get("/", async (c) => {
   const session = c.get("user" as any) as any;
   const url = new URL(c.req.url);

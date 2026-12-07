@@ -1,5 +1,5 @@
 import { useRef, useMemo, useState, useEffect } from "react";
-import { MapPin, Phone, GraduationCap, Home, Download, Heart, X, Check, Pencil, Volleyball, Plane, Palette, Music, ChefHat, Laptop, BookOpen, Gamepad2, Sparkles, Send, Clock3, AlertCircle, LogOut } from "lucide-react";
+import { MapPin, Phone, GraduationCap, Home, Download, Heart, X, Check, Pencil, Volleyball, Plane, Palette, Music, ChefHat, Laptop, BookOpen, Gamepad2, Sparkles, Send, Clock3, AlertCircle, LogOut, CreditCard } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 import { toPng } from "html-to-image";
 import { apiFetch } from "../../lib/api";
@@ -9,6 +9,7 @@ import type { HobbyKey } from "./types";
 import { MemberAvatar } from "./avatars";
 import MemberTrophyCase from "./MemberTrophyCase";
 import AvatarPicker from "./AvatarPicker";
+import MemberIdCardModal from "./MemberIdCardModal";
 import { defaultAvatarFor } from "./avatarCatalog";
 import { PEKERJAAN_GROUPS } from "../../../../shared/pekerjaan";
 
@@ -25,6 +26,7 @@ export default function MemberProfilePage({ me, stat, kegiatan, onUpdate, onLogo
   const [hobiOpen, setHobiOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [ajukanOpen, setAjukanOpen] = useState(false);
+  const [idCardOpen, setIdCardOpen] = useState(false);
   const [pendingReq, setPendingReq] = useState<{ section: string; status: string }[] | null>(null);
   const hobbySet = useMemo(() => parseHobi(me.hobi), [me.hobi]);
   const hobiDetail = useMemo(() => parseHobiDetail(me.hobiDetail), [me.hobiDetail]);
@@ -105,12 +107,20 @@ export default function MemberProfilePage({ me, stat, kegiatan, onUpdate, onLogo
             </button>
           </div>
         )}
-        <div className="member-ajukanBar">
+        <div className="member-ajukanBar" style={{ flexWrap: "wrap", gap: 8 }}>
           {pendingReq && pendingReq.length > 0 && (
             <span className="pill pill-amber member-ajukanPending">
               <Clock3 size={10} /> Menunggu: {pendingReq.map((p) => p.section).join(", ")}
             </span>
           )}
+          <button
+            type="button"
+            className="member-ajukanCta"
+            onClick={() => setIdCardOpen(true)}
+            style={{ background: "#ecfdf5", color: "#047857", borderColor: "#a7f3d0" }}
+          >
+            <CreditCard size={12} /> Kartu Anggota Digital
+          </button>
           <button type="button" className="member-ajukanCta" onClick={() => setAjukanOpen(true)}>
             <Send size={12} /> Ajukan Perubahan Data
           </button>
@@ -306,6 +316,8 @@ export default function MemberProfilePage({ me, stat, kegiatan, onUpdate, onLogo
           </button>
         </div>
       )}
+
+      {idCardOpen && <MemberIdCardModal me={me} onClose={() => setIdCardOpen(false)} />}
 
       {ajukanOpen && (
         <AjukanPerubahan

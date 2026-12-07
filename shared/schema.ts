@@ -553,3 +553,25 @@ export const pengumumanVotes = sqliteTable("pengumuman_votes", {
 
 export type Pengumuman = typeof pengumuman.$inferSelect;
 export type NewPengumuman = typeof pengumuman.$inferInsert;
+
+// ── Lapak / Direktori Usaha & Jasa Warga ──
+export const lapak = sqliteTable("lapak", {
+  id: text("id").primaryKey(),
+  namaUsaha: text("nama_usaha").notNull(),
+  kategori: text("kategori", { enum: ["kuliner", "jasa", "desain_foto", "les_privat", "fashion", "lainnya"] }).default("lainnya").notNull(),
+  deskripsi: text("deskripsi").notNull(),
+  hargaMulai: text("harga_mulai"),
+  lokasi: text("lokasi").notNull(),
+  kontak: text("kontak").notNull(),
+  foto: text("foto"),
+  authorId: text("author_id").references(() => users.id, { onDelete: "cascade" }),
+  hidden: integer("hidden").default(0).notNull(),
+  createdAt: text("created_at").default(sql`(datetime('now'))`),
+  updatedAt: text("updated_at").default(sql`(datetime('now'))`),
+}, (table) => ({
+  hiddenCreatedIdx: index("lapak_hidden_created_idx").on(table.hidden, table.createdAt),
+  kategoriIdx: index("lapak_kategori_idx").on(table.kategori),
+}));
+
+export type Lapak = typeof lapak.$inferSelect;
+export type NewLapak = typeof lapak.$inferInsert;

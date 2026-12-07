@@ -1,8 +1,12 @@
-import { Briefcase, Sparkles, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { Briefcase, Sparkles, ShieldCheck, Store } from "lucide-react";
 import type { MemberIdentity } from "./types";
 import MemberLowonganPanel from "./MemberLowonganPanel";
+import MemberLapakPanel from "./MemberLapakPanel";
 
 export default function MemberPekerjaanPage({ me }: { me: MemberIdentity }) {
+  const [subTab, setSubTab] = useState<"loker" | "lapak">("loker");
+
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16, width: "100%", minWidth: 0 }}>
       {/* Header Banner */}
@@ -12,9 +16,12 @@ export default function MemberPekerjaanPage({ me }: { me: MemberIdentity }) {
           padding: 0,
           overflow: "hidden",
           borderRadius: 20,
-          background: "linear-gradient(135deg, #1e1b4b 0%, #312e81 60%, #4338ca 100%)",
+          background:
+            subTab === "loker"
+              ? "linear-gradient(135deg, #1e1b4b 0%, #312e81 60%, #4338ca 100%)"
+              : "linear-gradient(135deg, #064e3b 0%, #047857 60%, #0d9488 100%)",
           color: "#fff",
-          boxShadow: "0 8px 30px rgba(49, 46, 129, 0.22)",
+          boxShadow: "0 8px 30px rgba(49, 46, 129, 0.18)",
         }}
       >
         <div style={{ padding: "20px 20px 18px", position: "relative" }}>
@@ -22,13 +29,15 @@ export default function MemberPekerjaanPage({ me }: { me: MemberIdentity }) {
             <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
               <div style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "rgba(255,255,255,0.15)", padding: "3px 10px", borderRadius: 999, fontSize: 11, fontWeight: 700, width: "fit-content", backdropFilter: "blur(8px)" }}>
                 <Sparkles size={12} color="#fde047" />
-                <span>Peluang & Sinergi Generus</span>
+                <span>{subTab === "loker" ? "Peluang & Sinergi Generus" : "Ekonomi & Usaha Warga"}</span>
               </div>
               <h2 style={{ fontSize: 20, fontWeight: 900, letterSpacing: "-0.03em", margin: 0, lineHeight: 1.2 }}>
-                Pekerjaan & Opportunity
+                {subTab === "loker" ? "Pekerjaan & Opportunity" : "Lapak Usaha & Jasa Warga"}
               </h2>
               <p style={{ fontSize: 12, margin: 0, opacity: 0.85, lineHeight: 1.4, maxWidth: 520 }}>
-                Ruang berbagi info lowongan kerja, peluang usaha, dan kerja sampingan antar sesama warga muda-mudi Cengkareng.
+                {subTab === "loker"
+                  ? "Ruang berbagi info lowongan kerja, peluang usaha, dan kerja sampingan antar sesama warga muda-mudi Cengkareng."
+                  : "Direktori usaha kuliner, jasa servis, desain, les privat, dan produk karya sesama warga Cengkareng. Yuk saling dukung!"}
               </p>
             </div>
 
@@ -44,7 +53,7 @@ export default function MemberPekerjaanPage({ me }: { me: MemberIdentity }) {
                 border: "1px solid rgba(255,255,255,0.2)",
               }}
             >
-              <Briefcase size={22} color="#fff" />
+              {subTab === "loker" ? <Briefcase size={22} color="#fff" /> : <Store size={22} color="#fff" />}
             </div>
           </div>
 
@@ -57,7 +66,7 @@ export default function MemberPekerjaanPage({ me }: { me: MemberIdentity }) {
               alignItems: "center",
               gap: 12,
               fontSize: 11,
-              opacity: 0.8,
+              opacity: 0.85,
               flexWrap: "wrap",
             }}
           >
@@ -70,8 +79,63 @@ export default function MemberPekerjaanPage({ me }: { me: MemberIdentity }) {
         </div>
       </div>
 
-      {/* Main Lowongan Panel */}
-      <MemberLowonganPanel />
+      {/* Sub-tabs: Lowongan Kerja | Lapak Warga */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: 8,
+          background: "var(--surface-2, #f1f5f9)",
+          padding: 5,
+          borderRadius: 14,
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setSubTab("loker")}
+          style={{
+            border: "none",
+            borderRadius: 10,
+            padding: "10px 12px",
+            fontWeight: 800,
+            fontSize: 13,
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 7,
+            background: subTab === "loker" ? "#fff" : "transparent",
+            color: subTab === "loker" ? "#312e81" : "var(--muted, #64748b)",
+            boxShadow: subTab === "loker" ? "0 2px 8px rgba(15,23,42,0.08)" : "none",
+          }}
+        >
+          <Briefcase size={15} /> Lowongan Kerja
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab("lapak")}
+          style={{
+            border: "none",
+            borderRadius: 10,
+            padding: "10px 12px",
+            fontWeight: 800,
+            fontSize: 13,
+            cursor: "pointer",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 7,
+            background: subTab === "lapak" ? "#fff" : "transparent",
+            color: subTab === "lapak" ? "#047857" : "var(--muted, #64748b)",
+            boxShadow: subTab === "lapak" ? "0 2px 8px rgba(15,23,42,0.08)" : "none",
+          }}
+        >
+          <Store size={15} /> Lapak Warga
+        </button>
+      </div>
+
+      {/* Main Content */}
+      {subTab === "loker" ? <MemberLowonganPanel /> : <MemberLapakPanel />}
     </div>
   );
 }

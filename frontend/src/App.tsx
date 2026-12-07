@@ -51,6 +51,9 @@ import {
   Plus as IcoPlus,
   CheckCircle2 as IcoCheckCircle,
   HelpCircle as IcoHelp,
+  GraduationCap as IcoGraduationCap,
+  Share2 as IcoShare,
+  Store as IcoStore,
 } from "lucide-react";
 import MapPickerModal from "./components/MapPickerModal";
 import Kalender from "./components/Kalender";
@@ -1290,6 +1293,7 @@ function AnggotaPage({ role: _role }: { role: AdminRole }) {
   const [kelompokFilter, setKelompokFilter] = useState("semua");
   const [showAdd, setShowAdd] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
+  const [showKenaikanModal, setShowKenaikanModal] = useState(false);
   const [editMember, setEditMember] = useState<Member | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [magicLinkModal, setMagicLinkModal] = useState<string | null>(null);
@@ -1457,6 +1461,15 @@ function AnggotaPage({ role: _role }: { role: AdminRole }) {
             <button
               type="button"
               className="btn btn-ghost btn-auto"
+              onClick={() => setShowKenaikanModal(true)}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700 }}
+              title="Naikkan kelas Generus & luluskan Kelas 12 ke USMAN secara massal"
+            >
+              <IcoGraduationCap size={15} /> <span>Kenaikan Kelas</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-auto"
               onClick={() => setShowInviteModal(true)}
               style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700 }}
               title="Buat link registrasi mandiri untuk calon anggota di wilayah Anda"
@@ -1611,6 +1624,7 @@ function AnggotaPage({ role: _role }: { role: AdminRole }) {
 
       {showAdd && <AddMemberModal onClose={() => setShowAdd(false)} onSave={(m) => { setMembers((prev) => [m, ...prev]); setShowAdd(false); }} />}
       {showInviteModal && <InviteModal role={_role} onClose={() => setShowInviteModal(false)} />}
+      {showKenaikanModal && <KenaikanKelasModal onClose={() => setShowKenaikanModal(false)} onSuccess={() => setRefreshKey((k) => k + 1)} />}
       {editMember && <EditMemberModal member={editMember} onClose={() => setEditMember(null)} onSaved={() => { setEditMember(null); setRefreshKey((k) => k + 1); }} />}
       {detailMember && (
         <MemberDetailModal
@@ -4368,7 +4382,54 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
   const [kategori, setKategori] = useState<Kategori>("sambung_rutin");
   const [tingkat, setTingkat] = useState<Tingkat>(role === "admin_kelompok" ? "kelompok" : role === "admin_desa" ? "desa" : "daerah");
   const [namaWilayah, setNamaWilayah] = useState(role === "admin_kelompok" ? "" : role === "admin_desa" ? "" : "Cengkareng");
+  const [copiedWaId, setCopiedWaId] = useState<string | null>(null);
   const lockWilayah = role === "admin_kelompok" || role === "admin_desa";
+
+  function copyWaUndangan(k: Kegiatan) {
+    const katLabel =
+      k.kategori === "sambung_rutin"
+        ? "Sambung Rutin"
+        : k.kategori === "keakraban"
+          ? "Keakraban"
+          : k.kategori === "pemantapan"
+            ? "Pemantapan"
+            : k.kategoriCustom || "Kegiatan";
+    const tglFmt = (d: string) => {
+      try {
+        return new Date(`${d}T00:00:00`).toLocaleDateString("id-ID", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        });
+      } catch {
+        return d;
+      }
+    };
+    const tanggalStr =
+      k.tanggalSelesai && k.tanggalSelesai !== k.tanggal
+        ? `${tglFmt(k.tanggal)} – ${tglFmt(k.tanggalSelesai)}`
+        : tglFmt(k.tanggal);
+    const jamStr = k.jamMulai || k.jam
+      ? `${k.jamMulai || k.jam}${k.jamSelesai ? ` – ${k.jamSelesai}` : ""} WIB`
+      : "—";
+    const lines = [
+      `📢 *UNDANGAN KEGIATAN GENCAR*`,
+      ``,
+      `📌 *${k.judul}*`,
+      `🏷️ Kategori: ${katLabel}`,
+      `📅 Tanggal: ${tanggalStr}`,
+      `⏰ Waktu: ${jamStr}`,
+      `📍 Lokasi: ${k.lokasi || "—"}`,
+    ];
+    if (k.lat != null && k.lng != null) {
+      lines.push(`🗺️ Maps: https://maps.google.com/?q=${k.lat},${k.lng}`);
+    }
+    lines.push(``, `Yuk hadir tepat waktu & jangan lupa scan QR absensi! 🙌`);
+    navigator.clipboard?.writeText(lines.join("\n")).catch(() => {});
+    setCopiedWaId(k.id);
+    setTimeout(() => setCopiedWaId((prev) => (prev === k.id ? null : prev)), 2000);
+  }
 
   useEffect(() => {
     if (role === "admin_daerah") return;
@@ -4793,6 +4854,15 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
               </button>
               <button className="btn btn-ghost row-icon-btn" aria-label="Statistik Kehadiran" title="Statistik Kehadiran" onClick={() => setStatistikKegiatan(k)} style={{ color: "var(--primary)" }}>
                 <IcoBarChart size={15} />
+              </button>
+              <button
+                className="btn btn-ghost row-icon-btn"
+                aria-label="Salin Undangan WA"
+                title={copiedWaId === k.id ? "Undangan WA tersalin!" : "Salin Undangan WA"}
+                onClick={() => copyWaUndangan(k)}
+                style={{ color: copiedWaId === k.id ? "#16a34a" : "#059669" }}
+              >
+                {copiedWaId === k.id ? <IcoCheckCircle size={15} /> : <IcoShare size={15} />}
               </button>
               {(role === "admin_daerah" || (role === "admin_desa" && k.desaId != null && k.desaId === user?.desaId) || (role === "admin_kelompok" && k.kelompokId != null && k.kelompokId === user?.kelompokId)) && (
                 <>
@@ -6372,25 +6442,46 @@ import ProfileRequestsPage from "./features/admin/ProfileRequestsPage";
 import AdminStatistikPage from "./features/admin/AdminStatistikPage";
 import KegiatanStatistikModal from "./features/admin/KegiatanStatistikModal";
 import AdminPengumumanPage from "./features/admin/AdminPengumumanPage";
+import KenaikanKelasModal from "./features/admin/KenaikanKelasModal";
 import MemberShell from "./features/member/MemberShell";
 import type { MemberPageKey } from "./features/member/MemberShell";
 import MemberHomePage from "./features/member/MemberHomePage";
 import MemberPekerjaanPage from "./features/member/MemberPekerjaanPage";
 import MemberLowonganPanel from "./features/member/MemberLowonganPanel";
+import MemberLapakPanel from "./features/member/MemberLapakPanel";
 import MemberProfilePage from "./features/member/MemberProfilePage";
 import MemberStatPage from "./features/member/MemberStatPage";
 import { type MemberIdentity, type MemberKehadiran, type MemberKegiatan } from "./features/member/types";
 
 function AdminLowonganPage() {
+  const [subTab, setSubTab] = useState<"loker" | "lapak">("loker");
   return (
     <div style={{ display: "grid", gap: 16 }}>
-      <div className="page-head">
+      <div className="page-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h1 className="page-title">Loker &amp; Opportunity</h1>
-          <p className="page-sub">Kelola, posting info resmi, dan moderasi lowongan pekerjaan se-Daerah.</p>
+          <h1 className="page-title">Loker &amp; Lapak Warga</h1>
+          <p className="page-sub">Kelola, posting info resmi, dan moderasi lowongan pekerjaan serta lapak usaha warga se-Daerah.</p>
+        </div>
+        <div style={{ display: "inline-flex", gap: 6, background: "var(--surface-2, #f1f5f9)", padding: 4, borderRadius: 12 }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${subTab === "loker" ? "btn-primary" : "btn-ghost"}`}
+            onClick={() => setSubTab("loker")}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+          >
+            <IcoBriefcase size={14} /> Lowongan Kerja
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${subTab === "lapak" ? "btn-primary" : "btn-ghost"}`}
+            onClick={() => setSubTab("lapak")}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+          >
+            <IcoStore size={14} /> Lapak Warga
+          </button>
         </div>
       </div>
-      <MemberLowonganPanel mode="admin" />
+      {subTab === "loker" ? <MemberLowonganPanel mode="admin" /> : <MemberLapakPanel mode="admin" />}
     </div>
   );
 }
