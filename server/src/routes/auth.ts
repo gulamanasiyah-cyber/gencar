@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { users, generus } from "../../../shared/schema";
 import { getDb } from "../utils/db";
+import { getFeatureFlags } from "../utils/featureFlags";
 import { createToken, setSessionCookie, clearSessionCookie, extractToken, verifyToken } from "../middleware/auth";
 import { setCsrfCookie } from "../middleware/csrf";
 import { isTokenRevoked } from "../utils/cache";
@@ -34,6 +35,21 @@ type Env = { DB: D1Database; JWT_SECRET: string; APP_ENCRYPTION_KEY?: string; [k
 
 const auth = new Hono<{ Bindings: Env }>();
 
+async function checkLoginApprovalBlock(user: any, env: Env): Promise<string | null> {
+  if (!user || user.role !== "generus") return null;
+  const status = String(user.approvalStatus ?? "approved");
+  if (status === "rejected") {
+    return "Pendaftaran akun Anda ditolak oleh admin wilayah. Silakan hubungi pengurus terkait.";
+  }
+  if (status === "pending") {
+    const flags = await getFeatureFlags(env);
+    if (flags.registrationApproval) {
+      return "Akun Anda sedang menunggu persetujuan admin wilayah. Anda baru bisa login setelah pendaftaran disetujui.";
+    }
+  }
+  return null;
+}
+
 auth.post("/login", async (c) => {
   const raw = await c.req.json().catch(() => ({}));
   const parsed = loginSchema.safeParse(raw);
@@ -57,6 +73,8 @@ auth.post("/login", async (c) => {
     valid = password === user.passwordHash;
   }
   if (!valid) return c.json({ error: "Email atau password salah" }, 401);
+  const approvalBlock = await checkLoginApprovalBlock(user, c.env);
+  if (approvalBlock) return c.json({ error: approvalBlock, pendingApproval: user.approvalStatus === "pending" }, 403);
   const bearer = await setSessionCookie(c, { userId: user.id, email: user.email, name: user.name, role: user.role, desaId: user.desaId, kelompokId: user.kelompokId, generusId: user.generusId } as any, c.env);
   setCsrfCookie(c);
   return c.json({ success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role, desaId: user.desaId, kelompokId: user.kelompokId }, token: bearer });
@@ -102,6 +120,9 @@ auth.post("/google", async (c) => {
     return c.json({ error: `Akun Google (${email}) belum terdaftar. Silakan hubungi admin untuk aktivasi akun.` }, 404);
   }
 
+  const approvalBlock = await checkLoginApprovalBlock(user, c.env);
+  if (approvalBlock) return c.json({ error: approvalBlock, pendingApproval: user.approvalStatus === "pending" }, 403);
+
   const bearer = await setSessionCookie(c, {
     userId: user.id,
     email: user.email,
@@ -146,9 +167,11 @@ auth.post("/register", async (c) => {
     const { encryptPasswordSymmetric } = await import("../services/crypto");
     passwordPlain = await encryptPasswordSymmetric(c.env, password);
   } catch { passwordPlain = null; }
+  const flags = await getFeatureFlags(c.env);
+  const needsApproval = Boolean(flags.registrationApproval);
   await db.insert(generus).values({ id: generusId, nomorUnik, nama: name, jenisKelamin: jenisKelamin === "P" ? "P" : "L", kategoriUsia: (kategoriUsia || "Mandiri") as any, kategori: "Generus", namaOrtu, tempatLahir, tanggalLahir, alamat, noTelp, noTelpOrtu, desaId: Number(desaId), kelompokId: Number(kelompokId), isGenerus: 1, foto: foto || null } as any);
-  await db.insert(users).values({ id, name, email: email.toLowerCase(), passwordHash, passwordPlain, role: assignedRole, desaId: Number(desaId), kelompokId: Number(kelompokId), generusId } as any);
-  return c.json({ success: true, nomorUnik });
+  await db.insert(users).values({ id, name, email: email.toLowerCase(), passwordHash, passwordPlain, role: assignedRole, desaId: Number(desaId), kelompokId: Number(kelompokId), generusId, approvalStatus: needsApproval ? "pending" : "approved" } as any);
+  return c.json({ success: true, nomorUnik, pendingApproval: needsApproval });
 });
 
 auth.post("/logout", async (c) => {
@@ -161,6 +184,14 @@ auth.get("/me", async (c) => {
   if (!token || isTokenRevoked(token)) return c.json({ user: null }, 200);
   const payload = await verifyToken(token, c.env);
   if (!payload) return c.json({ user: null }, 200);
+  if (payload.role === "generus") {
+    try {
+      const db = getDb(c.env);
+      const user: any = await db.query.users.findFirst({ where: eq(users.id, payload.userId) });
+      const block = await checkLoginApprovalBlock(user, c.env);
+      if (block) return c.json({ user: null }, 200);
+    } catch {}
+  }
   return c.json({ user: payload });
 });
 

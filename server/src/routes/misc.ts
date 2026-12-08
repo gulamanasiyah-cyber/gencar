@@ -237,6 +237,10 @@ r.put("/settings/features", requireAuth(), async (c) => {
     pekerjaan: typeof body.pekerjaan === "boolean" ? body.pekerjaan : current.pekerjaan,
     lapak: typeof body.lapak === "boolean" ? body.lapak : current.lapak,
     komunitas: typeof body.komunitas === "boolean" ? body.komunitas : current.komunitas,
+    registrationApproval:
+      typeof body.registrationApproval === "boolean"
+        ? body.registrationApproval
+        : current.registrationApproval,
   };
   const db = getDb(c.env);
   const existing: any = await db.query.settings.findFirst({ where: eq(settings.key, FEATURE_FLAGS_SETTING_KEY) });
@@ -407,6 +411,140 @@ r.post("/admin/profile-requests/:id/reject", requireAuth(), async (c) => {
   }
   await db.update(profileChangeRequests).set({ status: "rejected", reviewedBy: session.userId, reviewedAt: new Date().toISOString() } as any).where(eq(profileChangeRequests.id, id));
   try { const { logAuditActivity } = await import("../utils/audit"); await logAuditActivity(c.env as any, { action: "profile_request_reject", userId: session.userId, targetId: id, details: { generusId: row.generusId, section: row.section } }); } catch {}
+  return c.json({ success: true });
+});
+
+// ── Admin: Approval Pendaftaran Anggota Baru (scoped: Daerah = semua, Desa = desanya, Kelompok = kelompoknya) ──
+r.get("/admin/registrations", requireAuth(), async (c) => {
+  const session = c.get("user" as any) as any;
+  if (!["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role)) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+  const db = getDb(c.env);
+  const status = c.req.query("status") || "pending";
+  const conditions: any[] = [eq(users.role, "generus")];
+  if (status !== "all" && ["pending", "approved", "rejected"].includes(status)) {
+    conditions.push(eq(users.approvalStatus, status as any));
+  }
+  if (session.role === "admin_desa") {
+    if (!session.desaId) return c.json([]);
+    conditions.push(eq(users.desaId, Number(session.desaId)));
+  } else if (session.role === "admin_kelompok") {
+    if (!session.kelompokId) return c.json([]);
+    conditions.push(eq(users.kelompokId, Number(session.kelompokId)));
+  }
+
+  const rows: any = await db
+    .select({
+      userId: users.id,
+      generusId: users.generusId,
+      name: users.name,
+      email: users.email,
+      desaId: users.desaId,
+      kelompokId: users.kelompokId,
+      desaNama: desa.nama,
+      kelompokNama: kelompok.nama,
+      approvalStatus: users.approvalStatus,
+      approvedBy: users.approvedBy,
+      approvedAt: users.approvedAt,
+      createdAt: users.createdAt,
+      nomorUnik: generus.nomorUnik,
+      jenisKelamin: generus.jenisKelamin,
+      kategori: generus.kategori,
+      kategoriUsia: generus.kategoriUsia,
+      pendidikan: generus.pendidikan,
+      kelas: generus.kelas,
+      pekerjaan: generus.pekerjaan,
+      noTelp: generus.noTelp,
+      namaOrtu: generus.namaOrtu,
+      domisiliAnak: generus.domisiliAnak,
+      foto: generus.foto,
+    })
+    .from(users)
+    .leftJoin(generus, eq(users.generusId, generus.id))
+    .leftJoin(desa, eq(users.desaId, desa.id))
+    .leftJoin(kelompok, eq(users.kelompokId, kelompok.id))
+    .where(and(...conditions))
+    .orderBy(sql`${users.createdAt} DESC`)
+    .limit(200);
+  return c.json(rows);
+});
+
+r.post("/admin/registrations/:userId/approve", requireAuth(), async (c) => {
+  const session = c.get("user" as any) as any;
+  if (!["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role)) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+  const targetUserId = c.req.param("userId");
+  const db = getDb(c.env);
+  const target: any = await db.query.users.findFirst({ where: eq(users.id, targetUserId) });
+  if (!target || target.role !== "generus") return c.json({ error: "Pendaftaran anggota tidak ditemukan" }, 404);
+
+  // Scope wilayah ketat
+  if (session.role === "admin_desa" && Number(target.desaId) !== Number(session.desaId)) {
+    return c.json({ error: "Admin Desa hanya dapat menyetujui pendaftaran di desanya sendiri" }, 403);
+  }
+  if (session.role === "admin_kelompok" && Number(target.kelompokId) !== Number(session.kelompokId)) {
+    return c.json({ error: "Admin Kelompok hanya dapat menyetujui pendaftaran di kelompoknya sendiri" }, 403);
+  }
+
+  await db
+    .update(users)
+    .set({
+      approvalStatus: "approved",
+      approvedBy: session.userId,
+      approvedAt: new Date().toISOString(),
+    } as any)
+    .where(eq(users.id, targetUserId));
+
+  try {
+    const { logAuditActivity } = await import("../utils/audit");
+    await logAuditActivity(c.env as any, {
+      action: "registration_approve",
+      userId: session.userId,
+      targetId: targetUserId,
+      details: { email: target.email, desaId: target.desaId, kelompokId: target.kelompokId },
+    });
+  } catch {}
+  return c.json({ success: true });
+});
+
+r.post("/admin/registrations/:userId/reject", requireAuth(), async (c) => {
+  const session = c.get("user" as any) as any;
+  if (!["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role)) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+  const targetUserId = c.req.param("userId");
+  const db = getDb(c.env);
+  const target: any = await db.query.users.findFirst({ where: eq(users.id, targetUserId) });
+  if (!target || target.role !== "generus") return c.json({ error: "Pendaftaran anggota tidak ditemukan" }, 404);
+
+  // Scope wilayah ketat
+  if (session.role === "admin_desa" && Number(target.desaId) !== Number(session.desaId)) {
+    return c.json({ error: "Admin Desa hanya dapat menolak pendaftaran di desanya sendiri" }, 403);
+  }
+  if (session.role === "admin_kelompok" && Number(target.kelompokId) !== Number(session.kelompokId)) {
+    return c.json({ error: "Admin Kelompok hanya dapat menolak pendaftaran di kelompoknya sendiri" }, 403);
+  }
+
+  await db
+    .update(users)
+    .set({
+      approvalStatus: "rejected",
+      approvedBy: session.userId,
+      approvedAt: new Date().toISOString(),
+    } as any)
+    .where(eq(users.id, targetUserId));
+
+  try {
+    const { logAuditActivity } = await import("../utils/audit");
+    await logAuditActivity(c.env as any, {
+      action: "registration_reject",
+      userId: session.userId,
+      targetId: targetUserId,
+      details: { email: target.email, desaId: target.desaId, kelompokId: target.kelompokId },
+    });
+  } catch {}
   return c.json({ success: true });
 });
 

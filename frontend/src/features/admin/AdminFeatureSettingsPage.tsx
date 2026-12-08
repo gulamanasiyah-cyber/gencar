@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Briefcase, Store, MessagesSquare, Eye, EyeOff, Info, CheckCircle2, AlertCircle } from "lucide-react";
+import { Briefcase, Store, MessagesSquare, UserCheck, Eye, EyeOff, Info, CheckCircle2, AlertCircle } from "lucide-react";
 import PageHeader from "../../components/admin/PageHeader";
 import { useFeatureFlags } from "../../lib/featureFlags";
 import type { FeatureFlagKey } from "../../../../shared/featureFlags";
@@ -9,12 +9,25 @@ type FeatureCardItem = {
   title: string;
   subtitle: string;
   impact: string;
+  onLabel?: string;
+  offLabel?: string;
   icon: typeof Briefcase;
   accentBg: string;
   accentColor: string;
 };
 
 const FEATURE_ITEMS: FeatureCardItem[] = [
+  {
+    key: "registrationApproval",
+    title: "Approval Pendaftaran Anggota",
+    subtitle: "Setiap anggota baru yang mendaftar lewat link registrasi wajib disetujui admin wilayah terlebih dahulu sebelum bisa login.",
+    impact: "Admin Daerah dapat menyetujui seluruh wilayah, Admin Desa khusus desanya, dan Admin Kelompok khusus kelompoknya di menu Pengajuan → Pendaftaran Anggota.",
+    onLabel: "Wajib Approval",
+    offLabel: "Langsung Aktif",
+    icon: UserCheck,
+    accentBg: "#fef3c7",
+    accentColor: "#b45309",
+  },
   {
     key: "pekerjaan",
     title: "Pekerjaan (Lowongan Kerja)",
@@ -183,7 +196,7 @@ export default function AdminFeatureSettingsPage() {
                       }}
                     >
                       {enabled ? <Eye size={12} /> : <EyeOff size={12} />}
-                      {enabled ? "Ditampilkan" : "Disembunyikan"}
+                      {enabled ? (item.onLabel ?? "Ditampilkan") : (item.offLabel ?? "Disembunyikan")}
                     </span>
                   </div>
                   <p style={{ margin: 0, fontSize: 13, color: "var(--ink)", opacity: 0.85, lineHeight: 1.45 }}>

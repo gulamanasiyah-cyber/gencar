@@ -871,11 +871,15 @@ function AdminShell({
     let hadAuthOnce = false;
     const load = async () => {
       try {
-        const raw: unknown = await apiFetch("/api/admin/profile-requests?status=pending");
+        const [rawProf, rawReg]: [unknown, unknown] = await Promise.all([
+          apiFetch("/api/admin/profile-requests?status=pending"),
+          apiFetch("/api/admin/registrations?status=pending").catch(() => []),
+        ]);
         hadAuthOnce = true;
-        const unwrapped = unwrapList(raw);
-        const list = Array.isArray(raw) ? (raw as unknown[]) : unwrapped.data;
-        if (!cancel) setPendingCount(list.length);
+        const unwrappedProf = unwrapList(rawProf);
+        const profList = Array.isArray(rawProf) ? (rawProf as unknown[]) : unwrappedProf.data;
+        const regList = Array.isArray(rawReg) ? (rawReg as unknown[]) : [];
+        if (!cancel) setPendingCount(profList.length + regList.length);
       } catch (e: unknown) {
         const status = (e as { status?: number })?.status;
         // 401 = not logged in — stop polling to avoid spam

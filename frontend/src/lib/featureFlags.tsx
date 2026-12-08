@@ -36,6 +36,10 @@ export function FeatureFlagsProvider({ children }: { children: React.ReactNode }
           pekerjaan: typeof res.pekerjaan === "boolean" ? res.pekerjaan : DEFAULT_FEATURE_FLAGS.pekerjaan,
           lapak: typeof res.lapak === "boolean" ? res.lapak : DEFAULT_FEATURE_FLAGS.lapak,
           komunitas: typeof res.komunitas === "boolean" ? res.komunitas : DEFAULT_FEATURE_FLAGS.komunitas,
+          registrationApproval:
+            typeof res.registrationApproval === "boolean"
+              ? res.registrationApproval
+              : DEFAULT_FEATURE_FLAGS.registrationApproval,
         });
       }
     } catch {

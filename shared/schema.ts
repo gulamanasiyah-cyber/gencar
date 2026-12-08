@@ -95,6 +95,11 @@ export const users = sqliteTable("users", {
   desaId: integer("desa_id").references(() => desa.id, { onDelete: "set null" }),
   kelompokId: integer("kelompok_id").references(() => kelompok.id, { onDelete: "set null" }),
   generusId: text("generus_id").references(() => generus.id, { onDelete: "cascade" }),
+  approvalStatus: text("approval_status", { enum: ["approved", "pending", "rejected"] })
+    .notNull()
+    .default("approved"),
+  approvedBy: text("approved_by"),
+  approvedAt: text("approved_at"),
   createdAt: text("created_at").default(sql`(datetime('now'))`),
 }, (table) => ({
   nameIdx: index("users_name_idx").on(table.name),
@@ -103,6 +108,7 @@ export const users = sqliteTable("users", {
   kelompokIdIdx: index("users_kelompok_id_idx").on(table.kelompokId),
   roleIdx: index("users_role_idx").on(table.role),
   generusIdIdx: index("users_generus_id_idx").on(table.generusId),
+  approvalStatusIdx: index("users_approval_status_idx").on(table.approvalStatus),
 }));
 
 // ── Kegiatan — delta: kategoriAcara enum + kategoriCustom + judul template + GPS ──

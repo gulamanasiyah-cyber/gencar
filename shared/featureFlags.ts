@@ -1,4 +1,4 @@
-export type FeatureFlagKey = "pekerjaan" | "lapak" | "komunitas";
+export type FeatureFlagKey = "pekerjaan" | "lapak" | "komunitas" | "registrationApproval";
 
 export type FeatureFlags = Record<FeatureFlagKey, boolean>;
 
@@ -8,6 +8,7 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
   pekerjaan: true,
   lapak: true,
   komunitas: true,
+  registrationApproval: true,
 };
 
 export function parseFeatureFlags(raw?: string | null): FeatureFlags {
@@ -19,6 +20,10 @@ export function parseFeatureFlags(raw?: string | null): FeatureFlags {
       pekerjaan: typeof parsed.pekerjaan === "boolean" ? parsed.pekerjaan : DEFAULT_FEATURE_FLAGS.pekerjaan,
       lapak: typeof parsed.lapak === "boolean" ? parsed.lapak : DEFAULT_FEATURE_FLAGS.lapak,
       komunitas: typeof parsed.komunitas === "boolean" ? parsed.komunitas : DEFAULT_FEATURE_FLAGS.komunitas,
+      registrationApproval:
+        typeof parsed.registrationApproval === "boolean"
+          ? parsed.registrationApproval
+          : DEFAULT_FEATURE_FLAGS.registrationApproval,
     };
   } catch {
     return { ...DEFAULT_FEATURE_FLAGS };

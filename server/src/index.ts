@@ -474,6 +474,10 @@ app.post("/api/auth/invite/register", async (c) => {
     createdBy: invite.created_by,
   } as any);
 
+  const { getFeatureFlags } = await import("./utils/featureFlags");
+  const flags = await getFeatureFlags(c.env as any);
+  const needsApproval = Boolean(flags.registrationApproval);
+
   const userId = crypto.randomUUID();
   await dbInst.insert(users).values({
     id: userId,
@@ -485,6 +489,7 @@ app.post("/api/auth/invite/register", async (c) => {
     generusId,
     desaId: finalDesaId,
     kelompokId: finalKelompokId,
+    approvalStatus: needsApproval ? "pending" : "approved",
   } as any);
 
   // Catat waktu pendaftaran terakhir (link tetap aktif hingga masa aktif berakhir atau dicabut)
@@ -500,6 +505,25 @@ app.post("/api/auth/invite/register", async (c) => {
   if (finalKelompokId) {
     const kRow: any = await (c.env.DB as any).prepare("SELECT nama FROM kelompok WHERE id = ?").bind(finalKelompokId).first();
     kelompokNama = kRow?.nama || "";
+  }
+
+  const memberPayload = {
+    id: generusId,
+    nama: nama.trim(),
+    nomorUnik,
+    desa: desaNama,
+    kelompok: kelompokNama,
+    email: cleanEmail,
+    password: String(password),
+  };
+
+  // Jika approval pendaftaran aktif, jangan buat sesi login dulu sampai disetujui admin wilayah
+  if (needsApproval) {
+    return c.json({
+      success: true,
+      pendingApproval: true,
+      member: memberPayload,
+    });
   }
 
   // Auto-login session cookie
@@ -518,16 +542,9 @@ app.post("/api/auth/invite/register", async (c) => {
 
   return c.json({
     success: true,
+    pendingApproval: false,
     token: bearer,
-    member: {
-      id: generusId,
-      nama: nama.trim(),
-      nomorUnik,
-      desa: desaNama,
-      kelompok: kelompokNama,
-      email: cleanEmail,
-      password: String(password),
-    },
+    member: memberPayload,
   });
 });
 

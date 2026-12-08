@@ -5,6 +5,7 @@ import SearchInput from "../../components/admin/SearchInput";
 import Modal from "../../components/admin/Modal";
 import { apiFetch, unwrapList } from "../../lib/api";
 import IzinAdminPanel from "./IzinAdminPanel";
+import RegistrationApprovalPanel from "./RegistrationApprovalPanel";
 import { useAdminPageTour } from "../../lib/tours/useAdminPageTour";
 
 type ReqStatus = "pending" | "approved" | "rejected";
@@ -82,7 +83,8 @@ function useIsMobile() {
 }
 
 export default function ProfileRequestsPage() {
-  const [mode, setMode] = useState<"profile" | "izin">("profile");
+  const [mode, setMode] = useState<"registrasi" | "profile" | "izin">("registrasi");
+  const [pendingRegCount, setPendingRegCount] = useState(0);
   const [tab, setTab] = useState<TabKey>("pending");
   const [q, setQ] = useState("");
   const [sectionFilter, setSectionFilter] = useState<ReqSection | "all">("all");
@@ -124,8 +126,18 @@ export default function ProfileRequestsPage() {
     }
   }
 
+  const loadRegCount = async () => {
+    try {
+      const list = await apiFetch<unknown[]>("/api/admin/registrations?status=pending");
+      setPendingRegCount(Array.isArray(list) ? list.length : 0);
+    } catch {
+      setPendingRegCount(0);
+    }
+  };
+
   useEffect(() => {
     void load();
+    void loadRegCount();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -258,8 +270,16 @@ export default function ProfileRequestsPage() {
         </div>
       </div>
 
-      {/* Mode: pengajuan profil vs izin kegiatan */}
+      {/* Mode: pendaftaran anggota vs pengajuan profil vs izin kegiatan */}
       <div id="tour-pengajuan-tabs" className="card" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+        <button type="button" className={`chip ${mode === "registrasi" ? "active" : ""}`} onClick={() => setMode("registrasi")} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <span>Pendaftaran Anggota</span>
+          {pendingRegCount > 0 && (
+            <span style={{ minWidth: 18, height: 18, padding: "0 5px", borderRadius: 999, background: mode === "registrasi" ? "#fff" : "var(--primary)", color: mode === "registrasi" ? "var(--primary)" : "#fff", fontSize: 11, fontWeight: 800, display: "inline-grid", placeItems: "center" }}>
+              {pendingRegCount}
+            </span>
+          )}
+        </button>
         <button type="button" className={`chip ${mode === "profile" ? "active" : ""}`} onClick={() => setMode("profile")}>
           Pengajuan Profil
         </button>
@@ -268,7 +288,9 @@ export default function ProfileRequestsPage() {
         </button>
       </div>
 
-      {mode === "izin" ? (
+      {mode === "registrasi" ? (
+        <RegistrationApprovalPanel onChanged={() => void loadRegCount()} />
+      ) : mode === "izin" ? (
         <IzinAdminPanel />
       ) : (
         <>

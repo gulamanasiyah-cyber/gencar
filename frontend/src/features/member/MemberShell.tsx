@@ -143,7 +143,11 @@ export default function MemberShell({
 
       <main className="member-main">{children}</main>
 
-      <nav className="member-bottom" aria-label="Member bottom navigation">
+      <nav
+        className="member-bottom"
+        aria-label="Member bottom navigation"
+        style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}
+      >
         {NAV.map((n) => {
           const Icon = n.icon;
           return (

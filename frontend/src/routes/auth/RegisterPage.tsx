@@ -106,6 +106,7 @@ export default function RegisterPage() {
 
   // Success result
   const [registered, setRegistered] = useState<RegisteredMember | null>(null);
+  const [pendingApproval, setPendingApproval] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
 
@@ -271,7 +272,7 @@ export default function RegisterPage() {
         if (hitK) kelompokId = hitK.id;
       }
 
-      const res = await apiFetch<{ success: boolean; token?: string; member: RegisteredMember }>("/api/auth/invite/register", {
+      const res = await apiFetch<{ success: boolean; pendingApproval?: boolean; token?: string; member: RegisteredMember }>("/api/auth/invite/register", {
         method: "POST",
         body: JSON.stringify({
           token,
@@ -309,7 +310,9 @@ export default function RegisterPage() {
         }),
       });
 
-      if (res.token) {
+      if (res.pendingApproval) {
+        setPendingApproval(true);
+      } else if (res.token) {
         try { localStorage.setItem("token", res.token); } catch {}
       }
       setRegistered(res.member);
@@ -357,12 +360,16 @@ export default function RegisterPage() {
       <div className="aktivasi-print-page">
         <div className="aktivasi-card-container">
           <div className="no-print" style={{ textAlign: "center", marginBottom: 20 }}>
-            <div style={{ width: 52, height: 52, borderRadius: "50%", background: "#f0fdf4", border: "1.5px solid #bbf7d0", display: "grid", placeItems: "center", margin: "0 auto 10px", color: "#16a34a" }}>
+            <div style={{ width: 52, height: 52, borderRadius: "50%", background: pendingApproval ? "#fffbeb" : "#f0fdf4", border: pendingApproval ? "1.5px solid #fde68a" : "1.5px solid #bbf7d0", display: "grid", placeItems: "center", margin: "0 auto 10px", color: pendingApproval ? "#d97706" : "#16a34a" }}>
               <CheckCircle2 size={26} />
             </div>
-            <h1 style={{ fontSize: 20, fontWeight: 900, margin: 0, color: "var(--ink)" }}>Pendaftaran Berhasil &amp; Akun Aktif!</h1>
+            <h1 style={{ fontSize: 20, fontWeight: 900, margin: 0, color: "var(--ink)" }}>
+              {pendingApproval ? "Pendaftaran Diterima — Menunggu Persetujuan" : "Pendaftaran Berhasil & Akun Aktif!"}
+            </h1>
             <p className="muted" style={{ fontSize: 13, marginTop: 4, marginBottom: 0 }}>
-              Selamat bergabung! Kartu anggota resmi Anda siap dicetak. Simpan kartu ini sebagai bukti identitas dan akses login.
+              {pendingApproval
+                ? "Data Anda sudah tercatat. Akun belum bisa digunakan untuk login sampai disetujui oleh Admin Kelompok, Desa, atau Daerah. Simpan kartu ini terlebih dahulu."
+                : "Selamat bergabung! Kartu anggota resmi Anda siap dicetak. Simpan kartu ini sebagai bukti identitas dan akses login."}
             </p>
           </div>
 
@@ -528,7 +535,7 @@ export default function RegisterPage() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => navigate("/member", { replace: true })}
+              onClick={() => navigate(pendingApproval ? "/login" : "/member", { replace: true })}
               style={{
                 width: "100%",
                 padding: "12px 16px",
@@ -542,7 +549,7 @@ export default function RegisterPage() {
                 fontWeight: 800,
               }}
             >
-              <span>Lanjut ke Beranda Member</span>
+              <span>{pendingApproval ? "Ke Halaman Login" : "Lanjut ke Beranda Member"}</span>
               <ArrowRight size={16} />
             </button>
           </div>
