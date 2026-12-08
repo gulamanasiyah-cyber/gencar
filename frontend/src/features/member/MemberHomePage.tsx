@@ -8,6 +8,7 @@ import { apiFetch } from "../../lib/api";
 import { Select } from "../../components/Select";
 import { type MemberIdentity, type MemberKegiatan } from "./types";
 import { startMemberTour } from "../../lib/tours/tourMember";
+import { useFeatureFlags } from "../../lib/featureFlags";
 import MemberPengumumanSection from "./MemberPengumumanSection";
 
 // Fix default marker icons for Vite bundling
@@ -64,12 +65,18 @@ function parseQrToken(raw: string): QrHit {
 }
 
 export default function MemberHomePage({ me, kegiatanList = [], go }: { me: MemberIdentity; kegiatanList?: MemberKegiatan[]; go?: (k: any) => void }) {
+  const { features } = useFeatureFlags();
   const sourceList = kegiatanList;
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [lokerPreview, setLokerPreview] = useState<{ id: string; judul: string; pemberi: string; lokasi: string; tipe: string; expiresAt: string }[]>([]);
   const [lokerTotal, setLokerTotal] = useState(0);
 
   useEffect(() => {
+    if (!features.pekerjaan) {
+      setLokerPreview([]);
+      setLokerTotal(0);
+      return;
+    }
     let cancelled = false;
     apiFetch<{ data?: { id: string; judul: string; pemberi: string; lokasi: string; tipe: string; expiresAt: string }[]; total?: number }>("/api/lowongan?limit=3")
       .then((res) => {
@@ -79,7 +86,7 @@ export default function MemberHomePage({ me, kegiatanList = [], go }: { me: Memb
       })
       .catch(() => { /* ignore */ });
     return () => { cancelled = true; };
-  }, []);
+  }, [features.pekerjaan]);
 
   // Sorting & finding upcoming / closest event
   const sortedKegiatan = useMemo(() => {
@@ -885,6 +892,7 @@ export default function MemberHomePage({ me, kegiatanList = [], go }: { me: Memb
       </div>
 
       {/* 7B. INFO LOKER TERBARU */}
+      {features.pekerjaan && (
       <div className="card" style={{ padding: 16, display: "grid", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -957,6 +965,7 @@ export default function MemberHomePage({ me, kegiatanList = [], go }: { me: Memb
           </div>
         )}
       </div>
+      )}
 
       {/* 8. RIWAYAT ABSENSI */}
       <div id="tour-member-riwayat" className="card" style={{ padding: 16, display: "grid", gap: 12 }}>

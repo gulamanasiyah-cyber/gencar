@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { eq, and, sql, desc, or, like } from "drizzle-orm";
 import { lowongan, lowonganReports, users } from "../../../shared/schema";
 import { getDb } from "../utils/db";
+import { requireFeatureEnabled } from "../utils/featureFlags";
 import { requireAuth, type JWTPayload } from "../middleware/auth";
 import { lowonganCreateSchema, lowonganUpdateSchema, normalizeExpiresAtToUtc } from "../../../shared/validation";
 
@@ -9,6 +10,7 @@ type Env = { DB: D1Database; JWT_SECRET: string; [k: string]: unknown };
 const r = new Hono<{ Bindings: Env }>();
 
 r.use("/*", requireAuth());
+r.use("/*", requireFeatureEnabled("pekerjaan"));
 
 function isAdminRole(role: string): boolean {
   return ["admin_daerah", "admin_desa", "admin_kelompok"].includes(role);

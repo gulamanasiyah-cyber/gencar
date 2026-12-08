@@ -11,12 +11,14 @@ import {
   kelompok,
 } from "../../../shared/schema";
 import { getDb } from "../utils/db";
+import { requireFeatureEnabled } from "../utils/featureFlags";
 import { requireAuth, type JWTPayload } from "../middleware/auth";
 
 type Env = { DB: D1Database; JWT_SECRET: string; [k: string]: unknown };
 const r = new Hono<{ Bindings: Env }>();
 
 r.use("/*", requireAuth());
+r.use("/*", requireFeatureEnabled("komunitas"));
 
 const VALID_GRUP_KAT = ["olahraga", "kajian", "kreatif_it", "bisnis", "perantauan", "wilayah", "hobi", "lainnya"] as const;
 const VALID_AJAK_KAT = ["olahraga", "nebeng", "belajar", "nongkrong", "kajian", "lainnya"] as const;

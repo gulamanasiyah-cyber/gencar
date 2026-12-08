@@ -55,6 +55,7 @@ import {
   Share2 as IcoShare,
   Store as IcoStore,
   MessagesSquare as IcoMessagesSquare,
+  SlidersHorizontal as IcoSliders,
 } from "lucide-react";
 import MapPickerModal from "./components/MapPickerModal";
 import Kalender from "./components/Kalender";
@@ -64,6 +65,7 @@ import PageHeader from "./components/admin/PageHeader";
 import SearchInput from "./components/admin/SearchInput";
 import { apiFetch, unwrapList } from "./lib/api";
 import { useAuth } from "./lib/auth";
+import { useFeatureFlags } from "./lib/featureFlags";
 import { useNavigate } from "react-router-dom";
 import { useAdminPageTour } from "./lib/tours/useAdminPageTour";
 import { computeAchievements, RARITY_META, HOBBY_META, parseHobiDetail, type HobbyKey } from "./features/member/types";
@@ -905,8 +907,13 @@ function AdminShell({
   }, [page]);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [lokerReviewCount, setLokerReviewCount] = useState(0);
+  const { features } = useFeatureFlags();
 
   useEffect(() => {
+    if (!features.pekerjaan) {
+      setLokerReviewCount(0);
+      return;
+    }
     let cancelled = false;
     const loadSummary = async () => {
       try {
@@ -927,18 +934,19 @@ function AdminShell({
       window.removeEventListener("lowongan:refresh", onRefresh);
       window.removeEventListener("focus", onRefresh);
     };
-  }, [page]);
+  }, [page, features.pekerjaan]);
 
   const navItems: { key: string; label: string; icon: React.ReactNode; badge?: number }[] = [
     { key: "anggota", label: "Anggota", icon: <IcoUsers /> },
     { key: "kegiatan", label: "Kegiatan", icon: <IcoCalendar /> },
     { key: "pengajuan", label: "Pengajuan", icon: <IcoFileCheck />, badge: pendingCount },
     { key: "pengumuman", label: "Pengumuman", icon: <IcoMegaphone /> },
-    { key: "komunitas", label: "Komunitas", icon: <IcoMessagesSquare /> },
-    { key: "loker", label: "Loker", icon: <IcoBriefcase />, badge: lokerReviewCount },
-    { key: "lapak", label: "Lapak Warga", icon: <IcoStore /> },
+    ...(features.komunitas ? [{ key: "komunitas", label: "Komunitas", icon: <IcoMessagesSquare /> }] : []),
+    ...(features.pekerjaan ? [{ key: "loker", label: "Loker", icon: <IcoBriefcase />, badge: lokerReviewCount }] : []),
+    ...(features.lapak ? [{ key: "lapak", label: "Lapak Warga", icon: <IcoStore /> }] : []),
     { key: "users", label: "User", icon: <IcoShield /> },
     ...(role === "admin_daerah" ? [{ key: "wilayah", label: "Wilayah", icon: <IcoMapPin /> }] : []),
+    ...(role === "admin_daerah" ? [{ key: "pengaturan", label: "Pengaturan Fitur", icon: <IcoSliders /> }] : []),
     { key: "qr", label: "QR Wilayah", icon: <IcoQr /> },
     { key: "cms", label: "CMS", icon: <IcoFileText /> },
     { key: "statistik", label: "Statistik", icon: <IcoBarChart /> },
@@ -953,16 +961,17 @@ function AdminShell({
 
   const mobileMoreItems = [
     { key: "pengumuman", label: "Pengumuman", desc: "Info resmi & polling", icon: <IcoMegaphone size={20} /> },
-    { key: "komunitas", label: "Komunitas", desc: "Grup WA & ajak bareng", icon: <IcoMessagesSquare size={20} /> },
-    { key: "loker", label: "Loker", desc: "Lowongan kerja & moderasi", icon: <IcoBriefcase size={20} /> },
-    { key: "lapak", label: "Lapak Warga", desc: "Usaha & jasa warga", icon: <IcoStore size={20} /> },
+    ...(features.komunitas ? [{ key: "komunitas", label: "Komunitas", desc: "Grup WA & ajak bareng", icon: <IcoMessagesSquare size={20} /> }] : []),
+    ...(features.pekerjaan ? [{ key: "loker", label: "Loker", desc: "Lowongan kerja & moderasi", icon: <IcoBriefcase size={20} /> }] : []),
+    ...(features.lapak ? [{ key: "lapak", label: "Lapak Warga", desc: "Usaha & jasa warga", icon: <IcoStore size={20} /> }] : []),
     { key: "users", label: "User Admin", desc: "Kelola akun & peran", icon: <IcoShield size={20} /> },
     ...(role === "admin_daerah" ? [{ key: "wilayah", label: "Wilayah", desc: "Desa & kelompok", icon: <IcoMapPin size={20} /> }] : []),
+    ...(role === "admin_daerah" ? [{ key: "pengaturan", label: "Pengaturan Fitur", desc: "Sembunyikan/tampilkan fitur", icon: <IcoSliders size={20} /> }] : []),
     { key: "qr", label: "QR Wilayah", desc: "Kartu presensi QR", icon: <IcoQr size={20} /> },
     { key: "statistik", label: "Statistik", desc: "Data & grafik muda-mudi", icon: <IcoBarChart size={20} /> },
   ];
 
-  const moreNavKeys = ["pengumuman", "komunitas", "loker", "lapak", "users", "wilayah", "qr", "statistik"];
+  const moreNavKeys = ["pengumuman", "komunitas", "loker", "lapak", "users", "wilayah", "pengaturan", "qr", "statistik"];
   const isMoreActive = moreNavKeys.includes(page);
 
   return (
@@ -6448,6 +6457,7 @@ import AdminStatistikPage from "./features/admin/AdminStatistikPage";
 import KegiatanStatistikModal from "./features/admin/KegiatanStatistikModal";
 import AdminPengumumanPage from "./features/admin/AdminPengumumanPage";
 import AdminKomunitasPage from "./features/admin/AdminKomunitasPage";
+import AdminFeatureSettingsPage from "./features/admin/AdminFeatureSettingsPage";
 import KenaikanKelasModal from "./features/admin/KenaikanKelasModal";
 import MemberShell from "./features/member/MemberShell";
 import type { MemberPageKey } from "./features/member/MemberShell";
@@ -6538,6 +6548,7 @@ function mapMemberStats(s: any): MemberKehadiran {
 
 export default function App({ initialMode }: { initialMode?: "admin" | "member" } = {}) {
   const { user, logout } = useAuth();
+  const { features } = useFeatureFlags();
   const navigate = useNavigate();
   const role: AdminRole = (user?.role as AdminRole | undefined) ?? "admin_kelompok";
   const [_mode, _setMode] = useState<"admin" | "member">(initialMode ?? "member");
@@ -6549,6 +6560,26 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
   const [memberKegiatanList, setMemberKegiatanList] = useState<MemberKegiatan[]>([]);
 
   const isAdmin = ["admin_daerah", "admin_desa", "admin_kelompok"].includes(String(role));
+
+  // Redirect otomatis jika fitur yang sedang dibuka dinonaktifkan oleh Admin Daerah
+  useEffect(() => {
+    if (memberPage === "komunitas" && !features.komunitas) {
+      setMemberPage("beranda");
+    } else if (memberPage === "pekerjaan" && !features.pekerjaan && !features.lapak) {
+      setMemberPage("beranda");
+    }
+  }, [memberPage, features.komunitas, features.pekerjaan, features.lapak]);
+
+  useEffect(() => {
+    if (
+      (page === "komunitas" && !features.komunitas) ||
+      (page === "loker" && !features.pekerjaan) ||
+      (page === "lapak" && !features.lapak) ||
+      (page === "pengaturan" && role !== "admin_daerah")
+    ) {
+      setPage("anggota");
+    }
+  }, [page, features.komunitas, features.pekerjaan, features.lapak, role]);
 
   // Load real kegiatan data for member mode
   useEffect(() => {
@@ -6664,8 +6695,8 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
       >
         {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} />}
-        {memberPage === "komunitas" && <MemberKomunitasPage me={fallbackMe} />}
-        {memberPage === "pekerjaan" && <MemberPekerjaanPage me={fallbackMe} />}
+        {memberPage === "komunitas" && features.komunitas && <MemberKomunitasPage me={fallbackMe} />}
+        {memberPage === "pekerjaan" && (features.pekerjaan || features.lapak) && <MemberPekerjaanPage me={fallbackMe} />}
         {memberPage === "profil" && <MemberProfilePage me={fallbackMe} stat={fallbackStat} kegiatan={effectiveKegiatan} onUpdate={handleProfileUpdate} onLogout={async () => { await logout(); navigate("/login", { replace: true }); }} />}
         {memberPage === "statistik" && <MemberStatPage me={fallbackMe} stat={fallbackStat} />}
       </MemberShell>
@@ -6685,8 +6716,8 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
       >
         {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} />}
-        {memberPage === "komunitas" && <MemberKomunitasPage me={fallbackMe} />}
-        {memberPage === "pekerjaan" && <MemberPekerjaanPage me={fallbackMe} />}
+        {memberPage === "komunitas" && features.komunitas && <MemberKomunitasPage me={fallbackMe} />}
+        {memberPage === "pekerjaan" && (features.pekerjaan || features.lapak) && <MemberPekerjaanPage me={fallbackMe} />}
         {memberPage === "profil" && <MemberProfilePage me={fallbackMe} stat={fallbackStat} kegiatan={effectiveKegiatan} onUpdate={handleProfileUpdate} onLogout={async () => { await logout(); navigate("/login", { replace: true }); }} />}
         {memberPage === "statistik" && <MemberStatPage me={fallbackMe} stat={fallbackStat} />}
       </MemberShell>
@@ -6701,11 +6732,12 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         {effectivePage === "kegiatan" && <KegiatanAdmin role={role} />}
         {effectivePage === "pengajuan" && <ProfileRequestsPage />}
         {effectivePage === "pengumuman" && <AdminPengumumanPage role={role} />}
-        {effectivePage === "komunitas" && <AdminKomunitasPage />}
-        {effectivePage === "loker" && <AdminLowonganPage />}
-        {effectivePage === "lapak" && <AdminLapakPage />}
+        {effectivePage === "komunitas" && features.komunitas && <AdminKomunitasPage />}
+        {effectivePage === "loker" && features.pekerjaan && <AdminLowonganPage />}
+        {effectivePage === "lapak" && features.lapak && <AdminLapakPage />}
         {effectivePage === "users" && <UsersManage role={role} />}
         {effectivePage === "wilayah" && <WilayahPage role={role} />}
+        {effectivePage === "pengaturan" && role === "admin_daerah" && <AdminFeatureSettingsPage />}
         {effectivePage === "qr" && <QrWilayahPage role={role} />}
         {effectivePage === "cms" && <CmsPage role={role} />}
         {effectivePage === "statistik" && <AdminStatistikPage role={role} />}

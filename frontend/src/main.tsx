@@ -14,6 +14,7 @@ import LoginPage from './routes/auth/LoginPage.tsx'
 import AktivasiPage from './routes/auth/AktivasiPage.tsx'
 import RegisterPage from './routes/auth/RegisterPage.tsx'
 import { AuthProvider } from './lib/auth.tsx'
+import { FeatureFlagsProvider } from './lib/featureFlags.tsx'
 import { RequireAuth } from './lib/RequireAuth.tsx'
 
 const router = createBrowserRouter([
@@ -45,7 +46,9 @@ const router = createBrowserRouter([
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthProvider>
-      <RouterProvider router={router} />
+      <FeatureFlagsProvider>
+        <RouterProvider router={router} />
+      </FeatureFlagsProvider>
     </AuthProvider>
   </StrictMode>,
 )

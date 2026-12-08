@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { eq, and, sql } from "drizzle-orm";
 import { settings, generus, kegiatan, absensi, users, fcmTokens, desa, kelompok } from "../../../shared/schema";
+import { FEATURE_FLAGS_SETTING_KEY, type FeatureFlags } from "../../../shared/featureFlags";
 import { getDb } from "../utils/db";
+import { getFeatureFlags } from "../utils/featureFlags";
 import { requireAuth, optionalAuth } from "../middleware/auth";
 
 type Env = { DB: D1Database; JWT_SECRET: string; APP_ENCRYPTION_KEY?: string; R2_BUCKET?: R2Bucket; [k: string]: unknown };
@@ -219,6 +221,43 @@ r.get("/dashboard/stats", requireAuth(), async (c) => {
   return c.json({ generus: gCount, kegiatan: kCount, absensi: aCount, users: uCount });
 });
 
+// feature flags (pekerjaan, lapak, komunitas) — diatur khusus oleh Admin Daerah
+r.get("/settings/features", optionalAuth(), async (c) => {
+  const features = await getFeatureFlags(c.env);
+  return c.json(features);
+});
+r.put("/settings/features", requireAuth(), async (c) => {
+  const session = c.get("user" as any) as any;
+  if (session.role !== "admin_daerah") {
+    return c.json({ error: "Hanya Admin Daerah yang dapat mengubah pengaturan fitur" }, 403);
+  }
+  const body: any = await c.req.json().catch(() => ({}));
+  const current = await getFeatureFlags(c.env);
+  const next: FeatureFlags = {
+    pekerjaan: typeof body.pekerjaan === "boolean" ? body.pekerjaan : current.pekerjaan,
+    lapak: typeof body.lapak === "boolean" ? body.lapak : current.lapak,
+    komunitas: typeof body.komunitas === "boolean" ? body.komunitas : current.komunitas,
+  };
+  const db = getDb(c.env);
+  const existing: any = await db.query.settings.findFirst({ where: eq(settings.key, FEATURE_FLAGS_SETTING_KEY) });
+  const serialized = JSON.stringify(next);
+  if (existing) {
+    await db.update(settings).set({ value: serialized, updatedAt: new Date().toISOString() }).where(eq(settings.key, FEATURE_FLAGS_SETTING_KEY));
+  } else {
+    await db.insert(settings).values({ key: FEATURE_FLAGS_SETTING_KEY, value: serialized } as any);
+  }
+  try {
+    const { logAuditActivity } = await import("../utils/audit");
+    await logAuditActivity(c.env as any, {
+      action: "feature_flags_update",
+      userId: session.userId,
+      targetId: FEATURE_FLAGS_SETTING_KEY,
+      details: next,
+    });
+  } catch {}
+  return c.json({ success: true, features: next });
+});
+
 // settings
 r.get("/settings", optionalAuth(), async (c) => {
   const db = getDb(c.env);
@@ -231,6 +270,9 @@ r.post("/settings", requireAuth(), async (c) => {
   const session = c.get("user" as any) as any;
   if (!["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role)) return c.json({ error: "Unauthorized" }, 401);
   const body: any = await c.req.json().catch(() => ({}));
+  if (FEATURE_FLAGS_SETTING_KEY in body && session.role !== "admin_daerah") {
+    return c.json({ error: "Hanya Admin Daerah yang dapat mengubah pengaturan fitur" }, 403);
+  }
   const db = getDb(c.env);
   for (const [key, value] of Object.entries(body)) {
     const existing: any = await db.query.settings.findFirst({ where: eq(settings.key, key) });
@@ -243,6 +285,9 @@ r.put("/settings", requireAuth(), async (c) => {
   const session = c.get("user" as any) as any;
   if (!["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role)) return c.json({ error: "Unauthorized" }, 401);
   const body: any = await c.req.json().catch(() => ({}));
+  if (FEATURE_FLAGS_SETTING_KEY in body && session.role !== "admin_daerah") {
+    return c.json({ error: "Hanya Admin Daerah yang dapat mengubah pengaturan fitur" }, 403);
+  }
   const db = getDb(c.env);
   for (const [key, value] of Object.entries(body)) {
     const existing: any = await db.query.settings.findFirst({ where: eq(settings.key, key) });

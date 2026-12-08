@@ -2,12 +2,14 @@ import { Hono } from "hono";
 import { eq, and, desc, or, like } from "drizzle-orm";
 import { lapak, users } from "../../../shared/schema";
 import { getDb } from "../utils/db";
+import { requireFeatureEnabled } from "../utils/featureFlags";
 import { requireAuth, type JWTPayload } from "../middleware/auth";
 
 type Env = { DB: D1Database; JWT_SECRET: string; [k: string]: unknown };
 const r = new Hono<{ Bindings: Env }>();
 
 r.use("/*", requireAuth());
+r.use("/*", requireFeatureEnabled("lapak"));
 
 const VALID_KATEGORI = ["kuliner", "jasa", "desain_foto", "les_privat", "fashion", "lainnya"] as const;
 type LapakKategori = (typeof VALID_KATEGORI)[number];

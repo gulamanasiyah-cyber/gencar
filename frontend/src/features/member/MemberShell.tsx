@@ -1,17 +1,10 @@
-import { useState } from "react";
-import { Users, User, BarChart3, LogOut, Home, HelpCircle, Briefcase } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Users, User, BarChart3, LogOut, Home, HelpCircle, Briefcase, Store } from "lucide-react";
 import type { MemberIdentity } from "./types";
 import { startMemberTour } from "../../lib/tours/tourMember";
+import { useFeatureFlags } from "../../lib/featureFlags";
 
 export type MemberPageKey = "beranda" | "komunitas" | "pekerjaan" | "profil" | "statistik";
-
-const NAV: { key: MemberPageKey; label: string; icon: typeof Home; id?: string }[] = [
-  { key: "beranda", label: "Beranda", icon: Home },
-  { key: "komunitas", label: "Komunitas", icon: Users },
-  { key: "pekerjaan", label: "Loker", icon: Briefcase, id: "tour-member-nav-pekerjaan" },
-  { key: "profil", label: "Profil", icon: User },
-  { key: "statistik", label: "Statistik", icon: BarChart3 },
-];
 
 export default function MemberShell({
   page,
@@ -29,6 +22,27 @@ export default function MemberShell({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const { features } = useFeatureFlags();
+
+  const NAV = useMemo(() => {
+    const items: { key: MemberPageKey; label: string; icon: typeof Home; id?: string }[] = [
+      { key: "beranda", label: "Beranda", icon: Home },
+    ];
+    if (features.komunitas) {
+      items.push({ key: "komunitas", label: "Komunitas", icon: Users });
+    }
+    if (features.pekerjaan || features.lapak) {
+      items.push({
+        key: "pekerjaan",
+        label: features.pekerjaan ? "Loker" : "Lapak",
+        icon: features.pekerjaan ? Briefcase : Store,
+        id: "tour-member-nav-pekerjaan",
+      });
+    }
+    items.push({ key: "profil", label: "Profil", icon: User });
+    items.push({ key: "statistik", label: "Statistik", icon: BarChart3 });
+    return items;
+  }, [features.komunitas, features.pekerjaan, features.lapak]);
   return (
     <div className="member-shell">
       <header className="member-topbar">
