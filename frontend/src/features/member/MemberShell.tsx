@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Users, User, BarChart3, LogOut, Home, HelpCircle, Briefcase, Store } from "lucide-react";
+import { Users, User, BarChart3, LogOut, Home, HelpCircle, Briefcase, Store, Menu, X } from "lucide-react";
 import type { MemberIdentity } from "./types";
 import { startMemberTour } from "../../lib/tours/tourMember";
 import { useFeatureFlags } from "../../lib/featureFlags";
@@ -56,17 +56,16 @@ export default function MemberShell({
         <div className="member-topbar-right">
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="member-topbar-btn"
             onClick={() => {
               if (page !== "beranda") setPage("beranda");
               startMemberTour({ force: true });
             }}
             title="Panduan Aplikasi"
             aria-label="Panduan Aplikasi"
-            style={{ padding: "4px 8px", fontSize: 11, borderRadius: 999, height: "auto", display: "inline-flex", gap: 4, alignItems: "center" }}
           >
             <HelpCircle size={14} />
-            <span style={{ fontWeight: 700 }}>Panduan</span>
+            <span>Panduan</span>
           </button>
           <span className="pill" style={{ fontSize: 11 }}>
             <Users size={12} /> {me.nama.split(" ")[0]}
@@ -81,8 +80,8 @@ export default function MemberShell({
             <LogOut size={14} />
             <span className="member-topbar-logout-text">Keluar</span>
           </button>
-          <button className="member-burger" aria-label="Menu" onClick={() => setOpen((v) => !v)}>
-            ☰
+          <button type="button" className="member-burger" aria-label="Menu" onClick={() => setOpen((v) => !v)}>
+            {open ? <X size={16} /> : <Menu size={16} />}
           </button>
         </div>
       </header>
