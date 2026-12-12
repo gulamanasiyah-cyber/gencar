@@ -59,17 +59,28 @@ export default function MemberStatPage({ me, stat }: { me: MemberIdentity; stat:
     const span = Math.max(1, top - base);
     const prog = Math.min(1, Math.max(0, (streak - base) / span));
     const remain = nxt ? nxt.min - streak : 0;
-    const hexNoHash = (h: string) => h.replace("#", "");
-    const flameApiUrl = (hex: string, h: number) => `https://api.iconify.design/mdi:fire.svg?color=%23${hexNoHash(hex)}&height=${h}`;
+    const renderFlame = (hex: string, size: number, style?: React.CSSProperties) => (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill={hex}
+        aria-hidden="true"
+        style={{ display: "block", flexShrink: 0, ...style }}
+      >
+        <path d="M17.66 11.2C17.43 10.9 17.15 10.64 16.89 10.38C16.22 9.78 15.46 9.35 14.82 8.72C13.33 7.26 13 4.85 13.95 3C13 3.23 12.17 3.75 11.46 4.32C8.87 6.4 7.85 10.07 9.07 13.22C9.11 13.32 9.15 13.42 9.15 13.55C9.15 13.77 9 13.97 8.8 14.05C8.57 14.15 8.33 14.09 8.14 13.93C8.08 13.88 8.04 13.83 8 13.76C6.87 12.33 6.69 10.28 7.45 8.64C5.78 10 4.87 12.3 5 14.47C5.06 14.97 5.12 15.47 5.29 15.97C5.43 16.57 5.7 17.17 6 17.7C7.08 19.43 8.95 20.67 10.96 20.92C13.1 21.19 15.39 20.8 17.03 19.32C18.86 17.66 19.5 15 18.56 12.72L18.43 12.46C18.22 12 17.66 11.2 17.66 11.2M14.5 17.5C14.22 17.74 13.76 18 13.4 18.1C12.28 18.5 11.16 17.94 10.5 17.28C11.69 17 12.4 16.12 12.61 15.23C12.78 14.43 12.46 13.77 12.33 13C12.21 12.26 12.23 11.63 12.5 10.94C12.69 11.32 12.89 11.7 13.13 12C13.9 13 15.11 13.44 15.37 14.8C15.41 14.94 15.43 15.08 15.43 15.23C15.46 16.05 15.1 16.95 14.5 17.5Z" />
+      </svg>
+    );
     const apiFlame = (size: number, filled: boolean) => {
-      const hex = filled ? cur.flame : cur.flame;
-      const url = flameApiUrl(hex, Math.round(size * 2.2));
       const opacity = filled ? 1 : 0.72;
-      return <img src={url} alt="" width={size} height={size} loading="eager" decoding="async" style={{ display: "block", opacity, filter: filled && curIdx >= 1 ? `drop-shadow(0 3px 8px ${cur.accent}44)` : `drop-shadow(0 1px 4px ${cur.accent}22)` }} />;
+      return renderFlame(cur.flame, size, {
+        opacity,
+        filter: filled && curIdx >= 1 ? `drop-shadow(0 3px 8px ${cur.accent}44)` : `drop-shadow(0 1px 4px ${cur.accent}22)`,
+      });
     };
     // next tier accent for progress bar — Duolingo-style: bar heads toward next color
     const progressFill = nxt ? `linear-gradient(90deg, ${cur.accent}, ${nxt.flame})` : `linear-gradient(90deg, ${cur.accent}, ${cur.flame})`;
-    return { ladder, curIdx, cur, nxt, prog, remain, apiFlame, flameApiUrl, progressFill };
+    return { ladder, curIdx, cur, nxt, prog, remain, apiFlame, renderFlame, progressFill };
   }, [streak, tierMeta]);
   const isFlame = streak >= 5;
 
@@ -254,10 +265,9 @@ export default function MemberStatPage({ me, stat }: { me: MemberIdentity; stat:
                   const absIdx = streakTiers.ladder.indexOf(t);
                   const isCur = absIdx === streakTiers.curIdx;
                   const reached = streak >= t.min;
-                  const iconUrl = streakTiers.flameApiUrl(t.flame, isCur ? 26 : 22);
                   return (
                     <button key={t.label} type="button" onClick={() => setShowTierModal(true)} style={{ flex: "0 0 auto", display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 8px", borderRadius: 999, background: isCur ? t.bg : reached ? "#fffbeb" : "#fff", border: `1.5px solid ${isCur ? t.flame : reached ? "#fde68a" : "#f0dfc8"}`, fontSize: 10, fontWeight: isCur ? 800 : 600, color: isCur ? t.accent : reached ? "#92400e" : "#b8a090", lineHeight: 1, whiteSpace: "nowrap", cursor: "pointer", opacity: reached || isCur ? 1 : 0.96 }}>
-                      <img src={iconUrl} alt="" width={isCur ? 12 : 10} height={isCur ? 12 : 10} loading="eager" style={{ display: "block", flexShrink: 0, opacity: reached ? 1 : 0.9 }} />
+                      {streakTiers.renderFlame(t.flame, isCur ? 12 : 10, { opacity: reached ? 1 : 0.9 })}
                       {t.label}
                     </button>
                   );
@@ -280,10 +290,9 @@ export default function MemberStatPage({ me, stat }: { me: MemberIdentity; stat:
                 {streakTiers.ladder.map((t) => {
                   const reached = streak >= t.min;
                   const isCur = streakTiers.curIdx === streakTiers.ladder.indexOf(t);
-                  const iconUrl = streakTiers.flameApiUrl(t.flame, 30);
                   return (
                     <div key={t.label} style={{ display: "flex", gap: 12, padding: "12px", borderRadius: 14, border: `1.5px solid ${isCur ? t.flame : reached ? "#fde68a" : "#f0dfc8"}`, background: isCur ? t.bg : reached ? "#fffbeb" : "#fff", alignItems: "flex-start", minWidth: 0, boxShadow: isCur ? `0 4px 14px ${t.accent}14` : undefined, opacity: reached || isCur ? 1 : 0.98 }}>
-                      <span style={{ width: 44, height: 44, borderRadius: 12, background: t.bg, border: `1.5px solid ${t.flame}`, display: "grid", placeItems: "center", flexShrink: 0, opacity: reached ? 1 : 0.9 }}><img src={iconUrl} alt="" width={22} height={22} loading="eager" style={{ display: "block", opacity: reached ? 1 : 0.82 }} /></span>
+                      <span style={{ width: 44, height: 44, borderRadius: 12, background: t.bg, border: `1.5px solid ${t.flame}`, display: "grid", placeItems: "center", flexShrink: 0, opacity: reached ? 1 : 0.9 }}>{streakTiers.renderFlame(t.flame, 22, { opacity: reached ? 1 : 0.82 })}</span>
                       <div style={{ minWidth: 0, flex: 1, display: "grid", gap: 4 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
                           <span style={{ fontSize: 13, fontWeight: 800, color: isCur ? t.accent : reached ? "#92400e" : "var(--text, #1b0f0a)", lineHeight: 1 }}>{t.label}</span>
