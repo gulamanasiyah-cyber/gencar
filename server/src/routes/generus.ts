@@ -17,8 +17,11 @@ function buildWhereClause(session: any, search?: string, _ignoreRoleRestriction?
     conditions.push(eq(generus.isGenerus, 1));
     conditions.push(and(not(like(generus.nomorUnik, 'PNKB-%')), not(like(generus.nomorUnik, 'PNB-%'))));
   }
-  if (session?.role === "admin_desa" && session.desaId) conditions.push(eq(generus.desaId, session.desaId));
-  else if (session?.role === "admin_kelompok" && session.kelompokId) conditions.push(eq(generus.kelompokId, session.kelompokId));
+  if (session?.role === "admin_desa") {
+    conditions.push(session.desaId ? eq(generus.desaId, session.desaId) : sql`1 = 0`);
+  } else if (session?.role === "admin_kelompok") {
+    conditions.push(session.kelompokId ? eq(generus.kelompokId, session.kelompokId) : sql`1 = 0`);
+  }
   if (desaId && desaId !== "all" && !isNaN(Number(desaId))) conditions.push(eq(generus.desaId, Number(desaId)));
   if (kelompokId && kelompokId !== "all" && !isNaN(Number(kelompokId))) conditions.push(eq(generus.kelompokId, Number(kelompokId)));
   if (statusNikah && statusNikah !== "all") conditions.push(eq(generus.statusNikah, statusNikah as any));
@@ -157,8 +160,8 @@ r.get("/naik-kelas/preview", async (c) => {
     isNotNull(generus.kelas),
     sql`${generus.id} NOT IN (SELECT generus_id FROM users WHERE generus_id IS NOT NULL AND role IN ('admin_daerah', 'admin_desa', 'admin_kelompok'))`,
   ];
-  if (session.role === "admin_desa" && session.desaId) conds.push(eq(generus.desaId, session.desaId));
-  if (session.role === "admin_kelompok" && session.kelompokId) conds.push(eq(generus.kelompokId, session.kelompokId));
+  if (session.role === "admin_desa") conds.push(session.desaId ? eq(generus.desaId, session.desaId) : sql`1 = 0`);
+  if (session.role === "admin_kelompok") conds.push(session.kelompokId ? eq(generus.kelompokId, session.kelompokId) : sql`1 = 0`);
 
   const rows = await db
     .select({
@@ -216,8 +219,8 @@ r.post("/naik-kelas/apply", async (c) => {
     eq(generus.isGenerus, 1),
     isNotNull(generus.kelas),
   ];
-  if (session.role === "admin_desa" && session.desaId) conds.push(eq(generus.desaId, session.desaId));
-  if (session.role === "admin_kelompok" && session.kelompokId) conds.push(eq(generus.kelompokId, session.kelompokId));
+  if (session.role === "admin_desa") conds.push(session.desaId ? eq(generus.desaId, session.desaId) : sql`1 = 0`);
+  if (session.role === "admin_kelompok") conds.push(session.kelompokId ? eq(generus.kelompokId, session.kelompokId) : sql`1 = 0`);
 
   const rows = await db
     .select({
@@ -301,7 +304,7 @@ r.get("/", async (c) => {
     let query: any = db.select(commonSelect).from(generus).leftJoin(users, eq(generus.id, users.generusId)).leftJoin(desa, eq(generus.desaId, desa.id)).leftJoin(kelompok, eq(generus.kelompokId, kelompok.id));
     let data: any[] = await query.where(finalWhere).orderBy(...orderByClause);
     if (session.role === "admin_daerah") data = await Promise.all(data.map(async (item: any) => ({ ...item, passwordPlain: await decryptPasswordSymmetric(c.env, item.passwordPlain as string) })));
-    return c.json({ data, total: data.length, page: 1, limit: data.length, meta: { total: data.length, page: 1, limit: data.length } } as unknown as any, 200, { "Cache-Control": "private, max-age=60" } as any);
+    return c.json({ data, total: data.length, page: 1, limit: data.length, meta: { total: data.length, page: 1, limit: data.length } } as unknown as any, 200, { "Cache-Control": "no-store" } as any);
   }
 
   let dataQuery: any = db.select(commonSelect).from(generus).leftJoin(desa, eq(generus.desaId, desa.id)).leftJoin(kelompok, eq(generus.kelompokId, kelompok.id)).leftJoin(users, eq(generus.id, users.generusId));
@@ -311,7 +314,7 @@ r.get("/", async (c) => {
   const [dataRaw, countResult] = await Promise.all([dataQuery.where(whereClause).orderBy(...orderByClause).limit(limit).offset(offset), countQuery.where(whereClause)]);
   let data: any[] = dataRaw;
   if (session.role === "admin_daerah") data = await Promise.all(data.map(async (item: any) => ({ ...item, passwordPlain: await decryptPasswordSymmetric(c.env, item.passwordPlain as string) })));
-  return c.json({ data, total: Number(countResult[0]?.count || 0), page, limit, meta: { total: Number(countResult[0]?.count || 0), page, limit } } as unknown as any, 200, { "Cache-Control": "private, max-age=30, stale-while-revalidate=60" } as any);
+  return c.json({ data, total: Number(countResult[0]?.count || 0), page, limit, meta: { total: Number(countResult[0]?.count || 0), page, limit } } as unknown as any, 200, { "Cache-Control": "no-store" } as any);
 });
 
 r.post("/", async (c) => {

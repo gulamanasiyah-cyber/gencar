@@ -5754,7 +5754,7 @@ function EditAdminModal({
 }
 
 function AddAdminModal({
-  onClose, onSave, roleOptions, callerRole, callerDesaId,
+  onClose, onSave, roleOptions, callerRole, callerDesaId, callerKelompokId,
 }: {
   onClose: () => void;
   onSave: (nama: string, role: AdminRole, wilayah: string, email?: string, password?: string, desaId?: number, kelompokId?: number) => void;
@@ -5776,7 +5776,7 @@ function AddAdminModal({
     if (callerRole === "admin_daerah") {
       apiFetch("/api/admin/desa").then((r: any) => setDesaList(Array.isArray(r) ? r : [])).catch(() => {});
     }
-    if (roleBaru === "admin_kelompok") {
+    if (roleBaru === "admin_kelompok" && callerRole !== "admin_kelompok") {
       apiFetch("/api/admin/kelompok").then((r: any) => setKelList(Array.isArray(r) ? r : [])).catch(() => {});
     }
   }, [callerRole, roleBaru]);
@@ -5785,8 +5785,9 @@ function AddAdminModal({
 
   // Desa/kelompok terisi otomatis dari konteks caller — kecuali admin_daerah yang wajib pilih manual
   const autoDesa = callerRole === "admin_desa" || callerRole === "admin_kelompok";
+  const autoKel = callerRole === "admin_kelompok";
   const needDesaSelect = !autoDesa && (roleBaru === "admin_desa" || roleBaru === "admin_kelompok");
-  const needKelSelect = roleBaru === "admin_kelompok" && (autoDesa || selectedDesaId !== "");
+  const needKelSelect = !autoKel && roleBaru === "admin_kelompok" && (autoDesa || selectedDesaId !== "");
   const filteredKel = autoDesa
     ? (callerDesaId ? kelList.filter((k) => k.desaId === Number(callerDesaId)) : kelList)
     : (selectedDesaId !== "" ? kelList.filter((k) => k.desaId === Number(selectedDesaId)) : []);
@@ -5796,7 +5797,7 @@ function AddAdminModal({
   function handleSave() {
     const desaId = autoDesa ? Number(callerDesaId) : (selectedDesaId !== "" ? Number(selectedDesaId) : undefined);
     const kelompokId = roleBaru === "admin_kelompok"
-      ? (selectedKelId !== "" ? Number(selectedKelId) : undefined)
+      ? (autoKel ? (callerKelompokId ? Number(callerKelompokId) : undefined) : (selectedKelId !== "" ? Number(selectedKelId) : undefined))
       : undefined;
     onSave(nama.trim(), roleBaru, "", email.trim().toLowerCase(), password, desaId, kelompokId);
   }

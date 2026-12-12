@@ -64,7 +64,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     if (csrf && !headers.has("X-CSRF-Token")) headers.set("X-CSRF-Token", csrf);
   }
 
-  const doFetch = async (hdrs: Headers): Promise<Response> => fetch(path, { credentials: "include", ...init, headers: hdrs });
+  const doFetch = async (hdrs: Headers): Promise<Response> => fetch(path, { credentials: "include", cache: "no-store", ...init, headers: hdrs });
 
   let res = await doFetch(headers);
 

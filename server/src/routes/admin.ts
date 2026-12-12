@@ -212,9 +212,15 @@ r.post("/users", async (c) => {
     if (role === "admin_kelompok") kelompokId = kelompokId ? Number(kelompokId) : null;
   } else if (session.role === "admin_kelompok") {
     if (role !== "admin_kelompok") return c.json({ error: "Hanya bisa membuat admin kelompok" }, 403);
+    if (!session.kelompokId) return c.json({ error: "Akun admin kelompok belum terhubung ke kelompok" }, 403);
+    if (kelompokId != null && Number(kelompokId) !== Number(session.kelompokId)) {
+      return c.json({ error: "Hanya bisa membuat admin untuk kelompok sendiri" }, 403);
+    }
     kelompokId = session.kelompokId;
     desaId = session.desaId;
   }
+  if (role === "admin_desa" && !desaId) return c.json({ error: "Desa wajib dipilih untuk Admin Desa" }, 400);
+  if (role === "admin_kelompok" && (!desaId || !kelompokId)) return c.json({ error: "Desa dan Kelompok wajib dipilih untuk Admin Kelompok" }, 400);
   const db = getDb(c.env);
   const existing: any = await db.query.users.findFirst({ where: eq(users.email, String(email).toLowerCase()) });
   if (existing) return c.json({ error: "Email sudah terdaftar" }, 409);
