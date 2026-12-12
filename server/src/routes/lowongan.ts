@@ -16,11 +16,15 @@ function isAdminRole(role: string): boolean {
   return ["admin_daerah", "admin_desa", "admin_kelompok"].includes(role);
 }
 
-// ── GET /api/lowongan/summary (untuk badge admin / counter ringkas) ──
+function isAdminDaerah(role: string): boolean {
+  return role === "admin_daerah";
+}
+
+// ── GET /api/lowongan/summary (untuk badge admin daerah / counter ringkas) ──
 r.get("/summary", async (c) => {
   const session = c.get("user" as any) as JWTPayload;
   const db = getDb(c.env);
-  const isAdmin = isAdminRole(session.role);
+  const isDaerah = isAdminDaerah(session.role);
   const now = Date.now();
 
   const rows = await db
@@ -42,17 +46,18 @@ r.get("/summary", async (c) => {
   const activeCount = nonExpired.filter((i) => i.hidden === 0).length;
   const myActiveCount = nonExpired.filter((i) => i.hidden === 0 && i.authorId === session.userId).length;
 
-  if (!isAdmin) {
+  if (!isDaerah) {
     return c.json({ activeCount, myActiveCount });
   }
 
   const hiddenCount = nonExpired.filter((i) => i.hidden === 1).length;
+  const pendingCount = nonExpired.filter((i) => i.hidden === 1 && i.hiddenReason === "pending_approval").length;
   const reportedCount = nonExpired.filter((i) => (i.reportCount || 0) > 0 && i.hidden === 0).length;
   const needsReviewCount = nonExpired.filter(
-    (i) => (i.hidden === 1 && i.hiddenReason === "auto_report") || (i.reportCount || 0) > 0
+    (i) => (i.hidden === 1 && (i.hiddenReason === "pending_approval" || i.hiddenReason === "auto_report")) || (i.reportCount || 0) > 0
   ).length;
 
-  return c.json({ activeCount, myActiveCount, hiddenCount, reportedCount, needsReviewCount });
+  return c.json({ activeCount, myActiveCount, hiddenCount, pendingCount, reportedCount, needsReviewCount });
 });
 
 // ── GET /api/lowongan ──
@@ -65,9 +70,9 @@ r.get("/", async (c) => {
   const page = Math.max(1, Number(c.req.query("page") || "1"));
   const limit = Math.min(50, Math.max(1, Number(c.req.query("limit") || "20")));
   const offset = (page - 1) * limit;
-  const isAdmin = isAdminRole(session.role);
+  const isDaerah = isAdminDaerah(session.role);
   const includeHiddenParam = c.req.query("includeHidden");
-  const allowHidden = isAdmin && (includeHiddenParam === "1" || includeHiddenParam === "true");
+  const allowHidden = isDaerah && (includeHiddenParam === "1" || includeHiddenParam === "true");
 
   const conds: any[] = [];
 
@@ -137,10 +142,10 @@ r.get("/", async (c) => {
 
   const sanitized = paginatedRows.map((row) => {
     const isOwner = row.authorId === session.userId;
-    const isOwnHidden = row.hidden === 1 && isOwner && !isAdmin;
+    const isOwnHidden = row.hidden === 1 && isOwner && !isDaerah;
     const isAuthorAdmin = row.authorRole ? isAdminRole(row.authorRole) : false;
 
-    if (!isAdmin) {
+    if (!isDaerah) {
       return {
         id: row.id,
         judul: row.judul,
@@ -154,6 +159,7 @@ r.get("/", async (c) => {
         authorName: row.authorName || null,
         isAuthorAdmin,
         hidden: row.hidden,
+        hiddenReason: isOwner ? row.hiddenReason : null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         isOwner,
@@ -211,6 +217,7 @@ r.post("/", async (c) => {
   const newId = crypto.randomUUID();
   const normalizedExpiresAt = normalizeExpiresAtToUtc(data.expiresAt);
   const nowIso = new Date().toISOString();
+  const isDaerah = isAdminDaerah(session.role);
 
   const newRow = {
     id: newId,
@@ -223,8 +230,8 @@ r.post("/", async (c) => {
     expiresAt: normalizedExpiresAt,
     authorId: session.userId,
     reportCount: 0,
-    hidden: 0,
-    hiddenReason: null,
+    hidden: isDaerah ? 0 : 1,
+    hiddenReason: isDaerah ? null : "pending_approval",
   };
 
   await db.insert(lowongan).values(newRow as any);
@@ -234,6 +241,7 @@ r.post("/", async (c) => {
   return c.json(
     {
       success: true,
+      pendingApproval: !isDaerah,
       data: {
         ...newRow,
         createdAt: nowIso,
@@ -241,7 +249,7 @@ r.post("/", async (c) => {
         authorName: author?.name || null,
         isAuthorAdmin: isAdmin,
         isOwner: true,
-        isOwnHidden: false,
+        isOwnHidden: !isDaerah,
       },
     },
     201
@@ -386,8 +394,8 @@ r.post("/:id/report", async (c) => {
 // ── POST /api/lowongan/:id/takedown ──
 r.post("/:id/takedown", async (c) => {
   const session = c.get("user" as any) as JWTPayload;
-  if (!isAdminRole(session.role)) {
-    return c.json({ error: "Hanya pengurus yang dapat menurunkan postingan" }, 403);
+  if (!isAdminDaerah(session.role)) {
+    return c.json({ error: "Hanya Admin Daerah yang dapat menurunkan postingan" }, 403);
   }
 
   const db = getDb(c.env);
@@ -410,11 +418,11 @@ r.post("/:id/takedown", async (c) => {
   return c.json({ success: true, message: "Postingan berhasil diturunkan" });
 });
 
-// ── POST /api/lowongan/:id/restore ──
+// ── POST /api/lowongan/:id/restore (juga berfungsi sebagai Approve Admin Daerah) ──
 r.post("/:id/restore", async (c) => {
   const session = c.get("user" as any) as JWTPayload;
-  if (!isAdminRole(session.role)) {
-    return c.json({ error: "Hanya pengurus yang dapat memulihkan postingan" }, 403);
+  if (!isAdminDaerah(session.role)) {
+    return c.json({ error: "Hanya Admin Daerah yang dapat menyetujui atau memulihkan postingan" }, 403);
   }
 
   const db = getDb(c.env);

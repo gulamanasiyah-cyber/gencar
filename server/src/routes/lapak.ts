@@ -18,6 +18,10 @@ function isAdminRole(role: string): boolean {
   return ["admin_daerah", "admin_desa", "admin_kelompok"].includes(role);
 }
 
+function isAdminDaerah(role: string): boolean {
+  return role === "admin_daerah";
+}
+
 // ── GET /api/lapak ──
 r.get("/", async (c) => {
   const session = c.get("user" as any) as JWTPayload;
@@ -25,8 +29,8 @@ r.get("/", async (c) => {
   const q = (c.req.query("q") || "").trim();
   const kategori = c.req.query("kategori");
   const mine = c.req.query("mine") === "1" || c.req.query("mine") === "true";
-  const isAdmin = isAdminRole(session.role);
-  const allowHidden = isAdmin && (c.req.query("includeHidden") === "1" || c.req.query("includeHidden") === "true");
+  const isDaerah = isAdminDaerah(session.role);
+  const allowHidden = isDaerah && (c.req.query("includeHidden") === "1" || c.req.query("includeHidden") === "true");
 
   const conds: any[] = [];
   if (kategori && (VALID_KATEGORI as readonly string[]).includes(kategori)) {
@@ -106,6 +110,8 @@ r.post("/", async (c) => {
 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
+  const isDaerah = isAdminDaerah(session.role);
+  const initialHidden = isDaerah ? 0 : 1;
 
   await db.insert(lapak).values({
     id,
@@ -117,12 +123,12 @@ r.post("/", async (c) => {
     kontak: kontak.slice(0, 140),
     foto: foto ? foto.slice(0, 500) : null,
     authorId: session.userId,
-    hidden: 0,
+    hidden: initialHidden,
     createdAt: now,
     updatedAt: now,
   });
 
-  return c.json({ id, ok: true }, 201);
+  return c.json({ id, ok: true, pendingApproval: !isDaerah }, 201);
 });
 
 // ── PATCH /api/lapak/:id ──
@@ -175,10 +181,10 @@ r.patch("/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-// ── POST /api/lapak/:id/toggle-hide (admin only) ──
+// ── POST /api/lapak/:id/toggle-hide (admin daerah only — approve / sembunyikan) ──
 r.post("/:id/toggle-hide", async (c) => {
   const session = c.get("user" as any) as JWTPayload;
-  if (!isAdminRole(session.role)) return c.json({ error: "Hanya admin" }, 403);
+  if (!isAdminDaerah(session.role)) return c.json({ error: "Hanya Admin Daerah yang dapat menyetujui atau menyembunyikan lapak warga" }, 403);
   const db = getDb(c.env);
   const id = c.req.param("id");
   const [existing] = await db.select().from(lapak).where(eq(lapak.id, id)).limit(1);

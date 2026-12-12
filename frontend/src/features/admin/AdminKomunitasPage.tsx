@@ -78,7 +78,8 @@ const LABEL_STYLE: React.CSSProperties = {
   color: "var(--ink, #0f172a)",
 };
 
-export default function AdminKomunitasPage() {
+export default function AdminKomunitasPage({ role }: { role?: string }) {
+  const canManageGrup = role === "admin_daerah";
   const [subTab, setSubTab] = useState<"grup" | "ajak">("grup");
   const [grups, setGrups] = useState<AdminGrup[]>([]);
   const [ajaks, setAjaks] = useState<AdminAjak[]>([]);
@@ -236,13 +237,19 @@ export default function AdminKomunitasPage() {
               <Compass size={14} /> Ajak Bareng ({ajaks.length})
             </button>
           </div>
-          {subTab === "grup" && (
+          {subTab === "grup" && canManageGrup && (
             <button type="button" className="btn btn-primary btn-sm" onClick={openCreate} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 14px", borderRadius: 10 }}>
               <Plus size={15} /> Tambah Grup WA
             </button>
           )}
         </div>
       </div>
+
+      {!canManageGrup && subTab === "grup" && (
+        <div style={{ padding: "10px 14px", borderRadius: 12, background: "#fff7ed", border: "1px solid #fed7aa", color: "#9a3412", fontSize: 12.5, fontWeight: 600 }}>
+          Pembuatan dan pengelolaan grup komunitas hanya dapat dilakukan oleh Admin Daerah.
+        </div>
+      )}
 
       {loading ? (
         <div className="card" style={{ padding: 28, textAlign: "center", color: "var(--muted)", fontSize: 13 }}>Memuat data komunitas...</div>
@@ -296,15 +303,19 @@ export default function AdminKomunitasPage() {
                     ) : (
                       <span className="muted" style={{ flex: 1, fontSize: 11.5 }}>Belum ada link WA</span>
                     )}
-                    <button type="button" className="btn btn-ghost btn-sm" title="Edit" onClick={() => openEdit(g)} style={{ padding: "6px 8px" }}>
-                      <Pencil size={13} />
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-sm" title={g.active ? "Nonaktifkan" : "Aktifkan"} onClick={() => handleToggleActive(g)} style={{ padding: "6px 8px" }}>
-                      {g.active ? <EyeOff size={13} /> : <Eye size={13} />}
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-sm" title="Hapus" onClick={() => handleDeleteGrup(g)} style={{ padding: "6px 8px", color: "#dc2626" }}>
-                      <Trash2 size={13} />
-                    </button>
+                    {canManageGrup && (
+                      <>
+                        <button type="button" className="btn btn-ghost btn-sm" title="Edit" onClick={() => openEdit(g)} style={{ padding: "6px 8px" }}>
+                          <Pencil size={13} />
+                        </button>
+                        <button type="button" className="btn btn-ghost btn-sm" title={g.active ? "Nonaktifkan" : "Aktifkan"} onClick={() => handleToggleActive(g)} style={{ padding: "6px 8px" }}>
+                          {g.active ? <EyeOff size={13} /> : <Eye size={13} />}
+                        </button>
+                        <button type="button" className="btn btn-ghost btn-sm" title="Hapus" onClick={() => handleDeleteGrup(g)} style={{ padding: "6px 8px", color: "#dc2626" }}>
+                          <Trash2 size={13} />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}

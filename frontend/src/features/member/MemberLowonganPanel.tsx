@@ -340,7 +340,7 @@ export default function MemberLowonganPanel({ mode = "member" }: { mode?: "membe
           showToast("Info lowongan berhasil diperbarui!");
         }
       } else {
-        const res = await apiFetch<{ success: boolean; data: LowonganItem }>("/api/lowongan", {
+        const res = await apiFetch<{ success: boolean; pendingApproval?: boolean; data: LowonganItem }>("/api/lowongan", {
           method: "POST",
           body: JSON.stringify(formData),
         });
@@ -348,7 +348,11 @@ export default function MemberLowonganPanel({ mode = "member" }: { mode?: "membe
           setItems((prev) => [res.data, ...prev]);
           setShowPostModal(false);
           notifyLowonganRefresh();
-          showToast("Lowongan berhasil diposting dan langsung tayang!");
+          showToast(
+            res?.pendingApproval
+              ? "Lowongan berhasil dikirim! Menunggu persetujuan Admin Daerah sebelum tayang."
+              : "Lowongan berhasil diposting dan langsung tayang!"
+          );
         }
       }
     } catch (err: any) {
@@ -907,7 +911,7 @@ export default function MemberLowonganPanel({ mode = "member" }: { mode?: "membe
                             style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, padding: "4px 8px", color: "#059669" }}
                           >
                             <RotateCcw size={13} />
-                            <span>Pulihkan</span>
+                            <span>{item.hiddenReason === "pending_approval" ? "Setujui" : "Pulihkan"}</span>
                           </button>
                         ) : (
                           <button

@@ -224,8 +224,8 @@ export default function MemberLapakPanel({ mode = "member" }: { mode?: "member" 
         await apiFetch(`/api/lapak/${editingItem.id}`, { method: "PATCH", body: JSON.stringify(payload) });
         showToast("Lapak berhasil diperbarui.");
       } else {
-        await apiFetch("/api/lapak", { method: "POST", body: JSON.stringify(payload) });
-        showToast("Lapak baru berhasil ditayangkan!");
+        const res = await apiFetch<{ id: string; ok: boolean; pendingApproval?: boolean }>("/api/lapak", { method: "POST", body: JSON.stringify(payload) });
+        showToast(res?.pendingApproval ? "Lapak dikirim! Menunggu persetujuan Admin Daerah sebelum tayang." : "Lapak baru berhasil ditayangkan!");
       }
       setFormOpen(false);
       void load();
@@ -251,7 +251,7 @@ export default function MemberLapakPanel({ mode = "member" }: { mode?: "member" 
   async function handleToggleHide(item: LapakItem) {
     try {
       await apiFetch(`/api/lapak/${item.id}/toggle-hide`, { method: "POST" });
-      showToast(item.hidden ? "Lapak ditampilkan kembali." : "Lapak disembunyikan.");
+      showToast(item.hidden ? "Lapak disetujui & ditayangkan!" : "Lapak disembunyikan.");
       void load();
     } catch (ex: any) {
       showToast(ex?.message || "Gagal mengubah status tampil", "error");
@@ -569,7 +569,7 @@ export default function MemberLapakPanel({ mode = "member" }: { mode?: "member" 
                         borderRadius: 999,
                       }}
                     >
-                      Disembunyikan
+                      {isAdmin ? "Menunggu Approval" : "Menunggu Approval Admin Daerah"}
                     </span>
                   )}
                 </div>

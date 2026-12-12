@@ -27,6 +27,10 @@ function isAdminRole(role: string): boolean {
   return ["admin_daerah", "admin_desa", "admin_kelompok"].includes(role);
 }
 
+function isAdminDaerah(role: string): boolean {
+  return role === "admin_daerah";
+}
+
 function parseHobiList(raw?: string | null): string[] {
   if (!raw) return [];
   const trimmed = raw.trim();
@@ -54,8 +58,8 @@ r.get("/grup", async (c) => {
   const db = getDb(c.env);
   const q = (c.req.query("q") || "").trim();
   const kategori = c.req.query("kategori");
-  const isAdmin = isAdminRole(session.role);
-  const includeInactive = isAdmin && (c.req.query("includeInactive") === "1" || c.req.query("includeInactive") === "true");
+  const isDaerah = isAdminDaerah(session.role);
+  const includeInactive = isDaerah && (c.req.query("includeInactive") === "1" || c.req.query("includeInactive") === "true");
 
   // Ambil hobi user saat ini untuk rekomendasi "Cocok dengan hobimu"
   let myHobbies: string[] = [];
@@ -133,7 +137,7 @@ r.get("/grup", async (c) => {
 
 r.post("/grup", async (c) => {
   const session = c.get("user" as any) as JWTPayload;
-  if (!isAdminRole(session.role)) return c.json({ error: "Hanya admin yang dapat membuat grup komunitas" }, 403);
+  if (!isAdminDaerah(session.role)) return c.json({ error: "Hanya Admin Daerah yang dapat membuat grup komunitas" }, 403);
   const db = getDb(c.env);
   const body: any = await c.req.json().catch(() => ({}));
 
@@ -199,7 +203,7 @@ r.patch("/grup/:id", async (c) => {
 
 r.delete("/grup/:id", async (c) => {
   const session = c.get("user" as any) as JWTPayload;
-  if (!isAdminRole(session.role)) return c.json({ error: "Hanya admin" }, 403);
+  if (!isAdminDaerah(session.role)) return c.json({ error: "Hanya Admin Daerah yang dapat menghapus grup komunitas" }, 403);
   const db = getDb(c.env);
   const id = c.req.param("id");
   await db.delete(komunitasGrup).where(eq(komunitasGrup.id, id));

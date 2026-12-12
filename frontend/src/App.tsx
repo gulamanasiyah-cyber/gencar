@@ -946,7 +946,7 @@ function AdminShell({
     { key: "pengajuan", label: "Pengajuan", icon: <IcoFileCheck />, badge: pendingCount },
     { key: "pengumuman", label: "Pengumuman", icon: <IcoMegaphone /> },
     ...(features.komunitas ? [{ key: "komunitas", label: "Komunitas", icon: <IcoMessagesSquare /> }] : []),
-    ...(features.pekerjaan ? [{ key: "loker", label: "Loker", icon: <IcoBriefcase />, badge: lokerReviewCount }] : []),
+    ...(features.pekerjaan ? [{ key: "loker", label: "Loker", icon: <IcoBriefcase />, badge: role === "admin_daerah" ? lokerReviewCount : 0 }] : []),
     ...(features.lapak ? [{ key: "lapak", label: "Lapak Warga", icon: <IcoStore /> }] : []),
     { key: "users", label: "User", icon: <IcoShield /> },
     ...(role === "admin_daerah" ? [{ key: "wilayah", label: "Wilayah", icon: <IcoMapPin /> }] : []),
@@ -6475,14 +6475,19 @@ import MemberProfilePage from "./features/member/MemberProfilePage";
 import MemberStatPage from "./features/member/MemberStatPage";
 import { type MemberIdentity, type MemberKehadiran, type MemberKegiatan } from "./features/member/types";
 
-function AdminLowonganPage() {
+function AdminLowonganPage({ role }: { role: Role }) {
   const [subTab, setSubTab] = useState<"loker" | "lapak">("loker");
+  const panelMode = role === "admin_daerah" ? "admin" : "member";
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div className="page-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
         <div>
           <h1 className="page-title">Loker &amp; Lapak Warga</h1>
-          <p className="page-sub">Kelola, posting info resmi, dan moderasi lowongan pekerjaan serta lapak usaha warga se-Daerah.</p>
+          <p className="page-sub">
+            {role === "admin_daerah"
+              ? "Kelola, setujui (approve), dan moderasi lowongan pekerjaan serta lapak usaha warga se-Daerah."
+              : "Lihat & kirim lowongan pekerjaan atau lapak warga (tayang setelah disetujui Admin Daerah)."}
+          </p>
         </div>
         <div style={{ display: "inline-flex", gap: 6, background: "var(--surface-2, #f1f5f9)", padding: 4, borderRadius: 12 }}>
           <button
@@ -6503,21 +6508,26 @@ function AdminLowonganPage() {
           </button>
         </div>
       </div>
-      {subTab === "loker" ? <MemberLowonganPanel mode="admin" /> : <MemberLapakPanel mode="admin" />}
+      {subTab === "loker" ? <MemberLowonganPanel mode={panelMode} /> : <MemberLapakPanel mode={panelMode} />}
     </div>
   );
 }
 
-function AdminLapakPage() {
+function AdminLapakPage({ role }: { role: Role }) {
+  const panelMode = role === "admin_daerah" ? "admin" : "member";
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div className="page-head">
         <div>
           <h1 className="page-title">Lapak Warga</h1>
-          <p className="page-sub">Tambah, kelola, dan moderasi direktori usaha &amp; jasa warga se-Daerah.</p>
+          <p className="page-sub">
+            {role === "admin_daerah"
+              ? "Tinjau, setujui (approve), dan moderasi direktori usaha & jasa warga se-Daerah."
+              : "Lihat & kirim lapak usaha warga (tayang setelah disetujui Admin Daerah)."}
+          </p>
         </div>
       </div>
-      <MemberLapakPanel mode="admin" />
+      <MemberLapakPanel mode={panelMode} />
     </div>
   );
 }
@@ -6737,9 +6747,9 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         {effectivePage === "kegiatan" && <KegiatanAdmin role={role} />}
         {effectivePage === "pengajuan" && <ProfileRequestsPage />}
         {effectivePage === "pengumuman" && <AdminPengumumanPage role={role} />}
-        {effectivePage === "komunitas" && features.komunitas && <AdminKomunitasPage />}
-        {effectivePage === "loker" && features.pekerjaan && <AdminLowonganPage />}
-        {effectivePage === "lapak" && features.lapak && <AdminLapakPage />}
+        {effectivePage === "komunitas" && features.komunitas && <AdminKomunitasPage role={role} />}
+        {effectivePage === "loker" && features.pekerjaan && <AdminLowonganPage role={role} />}
+        {effectivePage === "lapak" && features.lapak && <AdminLapakPage role={role} />}
         {effectivePage === "users" && <UsersManage role={role} />}
         {effectivePage === "wilayah" && <WilayahPage role={role} />}
         {effectivePage === "pengaturan" && role === "admin_daerah" && <AdminFeatureSettingsPage />}
