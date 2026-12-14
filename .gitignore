@@ -42,3 +42,7 @@ scratch/
 pages_list.txt
 .gstack/
 /.omo
+ 
+# local secrets & cache 
+.dev.vars 
+/.next/
