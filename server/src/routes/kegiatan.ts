@@ -9,11 +9,192 @@ function inList(column: any, values: any[]) {
 }
 import { getDb } from "../utils/db";
 import { requireAuth } from "../middleware/auth";
+import { getWibDateStr } from "../utils/kegiatanTime";
+import { isGenerusEligibleForKegiatan } from "../utils/eligibility";
+import { serializeStringArray } from "../../../shared/dapukan";
 
 type Env = { DB: D1Database; JWT_SECRET: string; [k: string]: unknown };
 const r = new Hono<{ Bindings: Env }>();
 
 r.use("/*", requireAuth());
+
+function isAdminRole(role?: string | null): boolean {
+  return role === "admin_daerah" || role === "admin_desa" || role === "admin_kelompok";
+}
+
+function validateKegiatanPayload(body: any, opts: { requireCore: boolean }): string | null {
+  const { judul, tanggal, tanggalSelesai, jamMulai, jamSelesai, lat, lng, radiusM, openBeforeMinutes } = body;
+  if (opts.requireCore) {
+    if (!judul || String(judul).trim().length < 2) return "Judul kegiatan minimal 2 karakter";
+    if (!tanggal || !/^\d{4}-\d{2}-\d{2}$/.test(String(tanggal))) return "Format tanggal tidak valid (YYYY-MM-DD)";
+  } else {
+    if (judul !== undefined && String(judul).trim().length < 2) return "Judul kegiatan minimal 2 karakter";
+    if (tanggal !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(tanggal))) return "Format tanggal tidak valid (YYYY-MM-DD)";
+  }
+  if (tanggalSelesai) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(tanggalSelesai))) return "Format tanggal selesai tidak valid (YYYY-MM-DD)";
+    if (tanggal && String(tanggalSelesai) < String(tanggal)) return "Tanggal selesai tidak boleh lebih awal dari tanggal mulai";
+  }
+  const timeRe = /^\d{2}:\d{2}(:\d{2})?$/;
+  if (jamMulai && !timeRe.test(String(jamMulai))) return "Format jam mulai tidak valid (HH:mm)";
+  if (jamSelesai && !timeRe.test(String(jamSelesai))) return "Format jam selesai tidak valid (HH:mm)";
+  if (jamMulai && jamSelesai && (!tanggalSelesai || tanggalSelesai === tanggal)) {
+    if (String(jamSelesai) <= String(jamMulai)) return "Jam selesai harus lebih akhir dari jam mulai";
+  }
+  if (radiusM !== undefined && radiusM !== null && radiusM !== "") {
+    const rad = Number(radiusM);
+    if (!Number.isFinite(rad) || rad < 20 || rad > 5000) return "Radius GPS harus antara 20 hingga 5000 meter";
+  }
+  if (lat !== undefined && lat !== null && lat !== "") {
+    const v = Number(lat);
+    if (!Number.isFinite(v) || v < -90 || v > 90) return "Koordinat latitude tidak valid";
+  }
+  if (lng !== undefined && lng !== null && lng !== "") {
+    const v = Number(lng);
+    if (!Number.isFinite(v) || v < -180 || v > 180) return "Koordinat longitude tidak valid";
+  }
+  if (openBeforeMinutes !== undefined && openBeforeMinutes !== null && openBeforeMinutes !== "") {
+    const ob = Number(openBeforeMinutes);
+    if (!Number.isFinite(ob) || ob < 0 || ob > 120) return "Waktu buka absen harus antara 0 hingga 120 menit";
+  }
+  return null;
+}
+
+type PesertaInputEntry = { generusId?: string; kelompokId?: number; desaId?: number };
+
+function extractTargetFilters(body: any): {
+  values: {
+    targetJenjang?: string | null;
+    targetPendidikan?: string | null;
+    targetJenisKelamin?: string | null;
+    targetStatusNikah?: string | null;
+    targetKategoriMudaMudi?: string | null;
+    targetDapukan?: string | null;
+  };
+} {
+  const pf = body?.pesertaFilters && typeof body.pesertaFilters === "object" ? body.pesertaFilters : null;
+  const pick = (topKey: string, shortKey: string): { provided: boolean; raw: unknown } => {
+    if (body && Object.prototype.hasOwnProperty.call(body, topKey)) {
+      return { provided: true, raw: body[topKey] };
+    }
+    if (pf && Object.prototype.hasOwnProperty.call(pf, topKey)) {
+      return { provided: true, raw: pf[topKey] };
+    }
+    if (pf && Object.prototype.hasOwnProperty.call(pf, shortKey)) {
+      return { provided: true, raw: pf[shortKey] };
+    }
+    return { provided: false, raw: undefined };
+  };
+
+  const values: {
+    targetJenjang?: string | null;
+    targetPendidikan?: string | null;
+    targetJenisKelamin?: string | null;
+    targetStatusNikah?: string | null;
+    targetKategoriMudaMudi?: string | null;
+    targetDapukan?: string | null;
+  } = {};
+
+  const jenjang = pick("targetJenjang", "jenjang");
+  if (jenjang.provided) values.targetJenjang = serializeStringArray(jenjang.raw);
+
+  const pendidikan = pick("targetPendidikan", "pendidikan");
+  if (pendidikan.provided) values.targetPendidikan = serializeStringArray(pendidikan.raw);
+
+  const jk = pick("targetJenisKelamin", "jenisKelamin");
+  if (jk.provided) values.targetJenisKelamin = serializeStringArray(jk.raw);
+
+  const nikah = pick("targetStatusNikah", "statusNikah");
+  if (nikah.provided) values.targetStatusNikah = serializeStringArray(nikah.raw);
+
+  const mm = pick("targetKategoriMudaMudi", "kategoriMudaMudi");
+  if (mm.provided) values.targetKategoriMudaMudi = serializeStringArray(mm.raw);
+
+  const dap = pick("targetDapukan", "dapukan");
+  if (dap.provided) values.targetDapukan = serializeStringArray(dap.raw);
+
+  return { values };
+}
+
+function validateAndNormalizePeserta(body: any): {
+  error?: string;
+  provided: boolean;
+  peserta: PesertaInputEntry[];
+} {
+  const hasPesertaField = body && Object.prototype.hasOwnProperty.call(body, "peserta");
+  const hasTopLevelIds =
+    Array.isArray(body?.generusIds) ||
+    Array.isArray(body?.desaIds) ||
+    Array.isArray(body?.kelompokIds);
+
+  const rawPeserta: PesertaInputEntry[] = Array.isArray(body?.peserta) ? body.peserta : [];
+  const generusIdSet = new Set<string>();
+  const desaIdSet = new Set<number>();
+  const kelompokIdSet = new Set<number>();
+
+  for (const p of rawPeserta) {
+    if (!p || typeof p !== "object") continue;
+    if (p.generusId) generusIdSet.add(String(p.generusId));
+    if (p.kelompokId != null && Number(p.kelompokId) > 0) kelompokIdSet.add(Number(p.kelompokId));
+    else if (p.desaId != null && Number(p.desaId) > 0) desaIdSet.add(Number(p.desaId));
+  }
+
+  if (Array.isArray(body?.generusIds)) {
+    for (const gid of body.generusIds) {
+      if (gid) generusIdSet.add(String(gid));
+    }
+  }
+  if (Array.isArray(body?.desaIds)) {
+    for (const did of body.desaIds) {
+      if (did != null && Number(did) > 0) desaIdSet.add(Number(did));
+    }
+  }
+  if (Array.isArray(body?.kelompokIds)) {
+    for (const kid of body.kelompokIds) {
+      if (kid != null && Number(kid) > 0) kelompokIdSet.add(Number(kid));
+    }
+  }
+
+  const hasBulkWilayahTarget = desaIdSet.size > 0 || kelompokIdSet.size > 0;
+  const targetedPeserta = Boolean(body?.targetedPeserta);
+  const hasCategoryTarget =
+    (Array.isArray(body?.targetJenjang) && body.targetJenjang.length > 0) ||
+    (Array.isArray(body?.targetPendidikan) && body.targetPendidikan.length > 0) ||
+    (Array.isArray(body?.targetJenisKelamin) && body.targetJenisKelamin.length > 0) ||
+    (Array.isArray(body?.targetStatusNikah) && body.targetStatusNikah.length > 0) ||
+    (Array.isArray(body?.targetKategoriMudaMudi) && body.targetKategoriMudaMudi.length > 0) ||
+    (Array.isArray(body?.targetDapukan) && body.targetDapukan.length > 0);
+
+  if (targetedPeserta && !hasBulkWilayahTarget && (generusIdSet.size === 1 || (!hasCategoryTarget && generusIdSet.size <= 1))) {
+    return {
+      error: "Pemilihan peserta kegiatan wajib lebih dari 1 orang (minimal 2 peserta).",
+      provided: true,
+      peserta: [],
+    };
+  }
+
+  if (!targetedPeserta && !hasBulkWilayahTarget && generusIdSet.size === 1) {
+    return {
+      error: "Pemilihan peserta kegiatan wajib lebih dari 1 orang (minimal 2 peserta).",
+      provided: true,
+      peserta: [],
+    };
+  }
+
+  let normalizedPeserta: PesertaInputEntry[] = rawPeserta;
+  if (!hasPesertaField && hasTopLevelIds) {
+    normalizedPeserta = [
+      ...Array.from(generusIdSet).map((generusId) => ({ generusId })),
+      ...Array.from(desaIdSet).map((desaId) => ({ desaId })),
+      ...Array.from(kelompokIdSet).map((kelompokId) => ({ kelompokId })),
+    ];
+  }
+
+  return {
+    provided: hasPesertaField || hasTopLevelIds,
+    peserta: normalizedPeserta,
+  };
+}
 
 // Helper: determine if peserta needs approval
 // Returns true if the target is outside the creator's scope
@@ -37,7 +218,7 @@ function needsApproval(session: any, targetDesaId: number | null, targetKelompok
 r.get("/", async (c) => {
   const session = c.get("user" as any) as any;
   const db = getDb(c.env);
-  const conditions: any[] = [];
+  const conditions: any[] = [isNull(kegiatan.deletedAt)];
   // Find kegiatan IDs where user's desa/kelompok is in peserta
   const pesertaKegiatanIds: string[] = [];
   if (session.role === "admin_desa" && session.desaId) {
@@ -80,7 +261,7 @@ r.get("/", async (c) => {
     if (pesertaKegiatanIds.length > 0) ors.push(inList(kegiatan.id, pesertaKegiatanIds));
     conditions.push(or(...ors));
   }
-  const data = await db.select({ id: kegiatan.id, judul: kegiatan.judul, deskripsi: kegiatan.deskripsi, tanggal: kegiatan.tanggal, tanggalSelesai: kegiatan.tanggalSelesai, jam: kegiatan.jam, jamMulai: kegiatan.jamMulai, jamSelesai: kegiatan.jamSelesai, lokasi: kegiatan.lokasi, kategoriAcara: kegiatan.kategoriAcara, kategoriCustom: kegiatan.kategoriCustom, lat: kegiatan.lat, lng: kegiatan.lng, radiusM: kegiatan.radiusM, gpsRequired: kegiatan.gpsRequired, desaNama: desa.nama, kelompokNama: kelompok.nama, desaId: kegiatan.desaId, kelompokId: kegiatan.kelompokId, createdBy: kegiatan.createdBy, createdAt: kegiatan.createdAt }).from(kegiatan).leftJoin(desa, eq(kegiatan.desaId, desa.id)).leftJoin(kelompok, eq(kegiatan.kelompokId, kelompok.id)).where(conditions.length ? and(...conditions) : undefined).orderBy(sql`${kegiatan.tanggal} DESC`);
+  const data = await db.select({ id: kegiatan.id, judul: kegiatan.judul, deskripsi: kegiatan.deskripsi, tanggal: kegiatan.tanggal, tanggalSelesai: kegiatan.tanggalSelesai, jam: kegiatan.jam, jamMulai: kegiatan.jamMulai, jamSelesai: kegiatan.jamSelesai, lokasi: kegiatan.lokasi, kategoriAcara: kegiatan.kategoriAcara, kategoriCustom: kegiatan.kategoriCustom, lat: kegiatan.lat, lng: kegiatan.lng, radiusM: kegiatan.radiusM, gpsRequired: kegiatan.gpsRequired, openBeforeMinutes: kegiatan.openBeforeMinutes, targetJenjang: kegiatan.targetJenjang, targetPendidikan: kegiatan.targetPendidikan, targetJenisKelamin: kegiatan.targetJenisKelamin, targetStatusNikah: kegiatan.targetStatusNikah, targetKategoriMudaMudi: kegiatan.targetKategoriMudaMudi, targetDapukan: kegiatan.targetDapukan, desaNama: desa.nama, kelompokNama: kelompok.nama, desaId: kegiatan.desaId, kelompokId: kegiatan.kelompokId, createdBy: kegiatan.createdBy, createdAt: kegiatan.createdAt }).from(kegiatan).leftJoin(desa, eq(kegiatan.desaId, desa.id)).leftJoin(kelompok, eq(kegiatan.kelompokId, kelompok.id)).where(conditions.length ? and(...conditions) : undefined).orderBy(sql`${kegiatan.tanggal} DESC`);
   // Get peserta counts per kegiatan
   const kegIds = data.map((k) => k.id);
   const pesertaCounts: Record<string, number> = {};
@@ -117,26 +298,90 @@ r.get("/", async (c) => {
       }
     }
   }
-  const enriched = data.map((k) => ({ ...k, pesertaCount: pesertaCounts[k.id] ?? 0, pendingPesertaCount: pendingCounts[k.id] ?? 0, pesertaStatus: myPesertaStatus[k.id] || null, myPesertaId: myPesertaId[k.id] || null, pesertaCatatan: myPesertaCatatan[k.id] || null, pesertaEntries: allPesertaEntries[k.id] || [] }));
+  let enriched = data.map((k) => ({ ...k, pesertaCount: pesertaCounts[k.id] ?? 0, pendingPesertaCount: pendingCounts[k.id] ?? 0, pesertaStatus: myPesertaStatus[k.id] || null, myPesertaId: myPesertaId[k.id] || null, pesertaCatatan: myPesertaCatatan[k.id] || null, pesertaEntries: allPesertaEntries[k.id] || [] }));
+
+  // Filter ketat untuk member (generus): hanya tampilkan kegiatan yang memang wajib diikuti
+  if (session.role === "generus" && session.generusId) {
+    const genRow: any = await db.query.generus.findFirst({ where: and(eq(generus.id, session.generusId), isNull(generus.deletedAt)) });
+    if (genRow) {
+      const scope = {
+        id: genRow.id,
+        desaId: genRow.desaId ?? null,
+        kelompokId: genRow.kelompokId ?? null,
+        kategoriUsia: genRow.kategoriUsia ?? null,
+        kategori: genRow.kategori ?? null,
+        jenisKelamin: genRow.jenisKelamin ?? null,
+        statusNikah: genRow.statusNikah ?? null,
+        kategoriMudaMudi: genRow.kategoriMudaMudi ?? null,
+        dapukan: genRow.dapukan ?? null,
+        pendidikan: genRow.pendidikan ?? null,
+        tanggalLahir: genRow.tanggalLahir ?? null,
+      };
+      const allRawPeserta = kegIds.length > 0
+        ? await db.select().from(kegiatanPeserta).where(inList(kegiatanPeserta.kegiatanId, kegIds))
+        : [];
+      enriched = enriched.filter((k) => isGenerusEligibleForKegiatan(scope, k, allRawPeserta, null, { skipGps: true }));
+    }
+  }
+
   return c.json({ data: enriched, meta: { total: enriched.length } } as unknown as typeof enriched, 200, { "Cache-Control": "no-store" } as any);
 });
 
 r.post("/", async (c) => {
   const session = c.get("user" as any) as any;
+  if (!isAdminRole(session.role)) return c.json({ error: "Hanya admin yang dapat membuat kegiatan" }, 403);
   const body: any = await c.req.json().catch(() => ({}));
-  const { judul, deskripsi, tanggal, tanggalSelesai, jam, jamMulai, jamSelesai, lokasi, desaId, kelompokId, kategoriAcara, kategoriCustom, lat, lng, radiusM, gpsRequired } = body;
-  if (!judul || !tanggal) return c.json({ error: "Judul dan tanggal wajib diisi" }, 400);
+  const { judul, deskripsi, tanggal, tanggalSelesai, jam, jamMulai, jamSelesai, lokasi, desaId, kelompokId, kategoriAcara, kategoriCustom, lat, lng, radiusM, gpsRequired, openBeforeMinutes } = body;
+  const valErr = validateKegiatanPayload(body, { requireCore: true });
+  if (valErr) return c.json({ error: valErr }, 400);
+  const pesertaCheck = validateAndNormalizePeserta(body);
+  if (pesertaCheck.error) return c.json({ error: pesertaCheck.error }, 400);
+  const { values: targetFilters } = extractTargetFilters(body);
   const id = crypto.randomUUID();
   let finalDesaId = desaId ? Number(desaId) : null;
   let finalKelompokId = kelompokId ? Number(kelompokId) : null;
-  if (session.role === "admin_desa" && !desaId) finalDesaId = session.desaId;
-  if (session.role === "admin_kelompok") {
-    if (!desaId) finalDesaId = session.desaId;
-    if (!kelompokId) finalKelompokId = session.kelompokId;
+  if (session.role === "admin_desa") {
+    if (!session.desaId) return c.json({ error: "Akun admin desa tidak memiliki wilayah" }, 403);
+    finalDesaId = session.desaId;
+    finalKelompokId = null;
+  } else if (session.role === "admin_kelompok") {
+    if (!session.desaId || !session.kelompokId) return c.json({ error: "Akun admin kelompok tidak memiliki wilayah" }, 403);
+    finalDesaId = session.desaId;
+    finalKelompokId = session.kelompokId;
   }
-  const peserta = body.peserta as { generusId?: string; kelompokId?: number; desaId?: number }[] | undefined;
+  const peserta = pesertaCheck.peserta;
+  const parsedOpenBefore = openBeforeMinutes !== undefined && openBeforeMinutes !== null && openBeforeMinutes !== ""
+    ? Number(openBeforeMinutes)
+    : 15;
   const db = getDb(c.env);
-  await db.insert(kegiatan).values({ id, judul, deskripsi, tanggal, tanggalSelesai: tanggalSelesai || null, jam, jamMulai: jamMulai || jam || null, jamSelesai: jamSelesai || null, lokasi, desaId: finalDesaId, kelompokId: finalKelompokId, kategoriAcara: kategoriAcara || "sambung_rutin", kategoriCustom: kategoriCustom || null, lat: lat ? Number(lat) : null, lng: lng ? Number(lng) : null, radiusM: radiusM ? Number(radiusM) : 100, gpsRequired: gpsRequired ? 1 : 0, createdBy: session.userId } as any);
+  const createdRow = {
+    id,
+    judul: String(judul).trim(),
+    deskripsi,
+    tanggal,
+    tanggalSelesai: tanggalSelesai || null,
+    jam,
+    jamMulai: jamMulai || jam || null,
+    jamSelesai: jamSelesai || null,
+    lokasi,
+    desaId: finalDesaId,
+    kelompokId: finalKelompokId,
+    kategoriAcara: kategoriAcara || "sambung_rutin",
+    kategoriCustom: kategoriCustom || null,
+    lat: lat != null && lat !== "" ? Number(lat) : null,
+    lng: lng != null && lng !== "" ? Number(lng) : null,
+    radiusM: radiusM ? Number(radiusM) : 100,
+    gpsRequired: gpsRequired ? 1 : 0,
+    openBeforeMinutes: parsedOpenBefore,
+    targetJenjang: targetFilters.targetJenjang ?? null,
+    targetPendidikan: targetFilters.targetPendidikan ?? null,
+    targetJenisKelamin: targetFilters.targetJenisKelamin ?? null,
+    targetStatusNikah: targetFilters.targetStatusNikah ?? null,
+    targetKategoriMudaMudi: targetFilters.targetKategoriMudaMudi ?? null,
+    targetDapukan: targetFilters.targetDapukan ?? null,
+    createdBy: session.userId,
+  };
+  await db.insert(kegiatan).values(createdRow as any);
   if (peserta && peserta.length > 0) {
     await db.insert(kegiatanPeserta).values(peserta.map((p) => {
       const targetDesaId = p.desaId ? Number(p.desaId) : null;
@@ -154,6 +399,13 @@ r.post("/", async (c) => {
       };
     }));
   }
+  try {
+    // @ts-ignore optional FCM notification helper
+    const { notifyNewKegiatan } = await import("../utils/fcm");
+    const p = notifyNewKegiatan(c.env as any, createdRow);
+    if (c.executionCtx?.waitUntil) c.executionCtx.waitUntil(p);
+    else void p;
+  } catch {}
   return c.json({ success: true, id });
 });
 
@@ -442,23 +694,36 @@ r.get("/:id/statistik", async (c) => {
 r.put("/:id", async (c) => {
   const id = c.req.param("id");
   const session = c.get("user" as any) as any;
+  if (!isAdminRole(session.role)) return c.json({ error: "Hanya admin yang dapat mengubah kegiatan" }, 403);
   const body: any = await c.req.json().catch(() => ({}));
-  const { judul, deskripsi, tanggal, tanggalSelesai, jam, jamMulai, jamSelesai, lokasi, desaId, kelompokId, kategoriAcara, kategoriCustom, lat, lng, radiusM, gpsRequired } = body;
+  const valErr = validateKegiatanPayload(body, { requireCore: false });
+  if (valErr) return c.json({ error: valErr }, 400);
+  const pesertaCheck = validateAndNormalizePeserta(body);
+  if (pesertaCheck.error) return c.json({ error: pesertaCheck.error }, 400);
+  const { values: targetFilters } = extractTargetFilters(body);
+  const { judul, deskripsi, tanggal, tanggalSelesai, jam, jamMulai, jamSelesai, lokasi, desaId, kelompokId, kategoriAcara, kategoriCustom, lat, lng, radiusM, gpsRequired, openBeforeMinutes } = body;
   const db = getDb(c.env);
-  const existing: any = await db.query.kegiatan.findFirst({ where: eq(kegiatan.id, id) });
+  const existing: any = await db.query.kegiatan.findFirst({ where: and(eq(kegiatan.id, id), isNull(kegiatan.deletedAt)) });
   if (!existing) return c.json({ error: "Tidak ditemukan" }, 404);
-  if (session.role === "admin_desa" && existing.desaId !== session.desaId) return c.json({ error: "Forbidden" }, 403);
-  if (session.role === "admin_kelompok" && existing.kelompokId !== session.kelompokId) return c.json({ error: "Forbidden" }, 403);
-  // Cegah edit kegiatan yang sudah lewat
-  const now = new Date();
+  if (session.role === "admin_desa" && (!session.desaId || existing.desaId !== session.desaId)) return c.json({ error: "Forbidden" }, 403);
+  if (session.role === "admin_kelompok" && (!session.kelompokId || existing.kelompokId !== session.kelompokId)) return c.json({ error: "Forbidden" }, 403);
+  // Cegah edit kegiatan yang sudah lewat (pakai WIB)
+  const todayWib = getWibDateStr();
   const kegiatanTanggal = existing.tanggalSelesai || existing.tanggal;
-  if (kegiatanTanggal && kegiatanTanggal < now.toISOString().slice(0, 10)) {
+  if (kegiatanTanggal && kegiatanTanggal < todayWib) {
     return c.json({ error: "Kegiatan yang sudah lewat tidak dapat diedit" }, 400);
   }
-  await db.update(kegiatan).set({ judul, deskripsi, tanggal, tanggalSelesai: tanggalSelesai !== undefined ? (tanggalSelesai || null) : undefined, jam, jamMulai: jamMulai !== undefined ? (jamMulai || jam || null) : undefined, jamSelesai: jamSelesai !== undefined ? (jamSelesai || null) : undefined, lokasi, desaId: desaId !== undefined ? (desaId ? Number(desaId) : null) : undefined, kelompokId: kelompokId !== undefined ? (kelompokId ? Number(kelompokId) : null) : undefined, kategoriAcara, kategoriCustom, lat: lat !== undefined ? (lat ? Number(lat) : null) : undefined, lng: lng !== undefined ? (lng ? Number(lng) : null) : undefined, radiusM: radiusM !== undefined ? Number(radiusM) : undefined, gpsRequired: gpsRequired !== undefined ? (gpsRequired ? 1 : 0) : undefined } as any).where(eq(kegiatan.id, id));
+  // Cegah eskalasi scope wilayah oleh admin_desa / admin_kelompok
+  const nextDesaId = session.role === "admin_daerah"
+    ? (desaId !== undefined ? (desaId ? Number(desaId) : null) : undefined)
+    : undefined;
+  const nextKelompokId = session.role === "admin_daerah"
+    ? (kelompokId !== undefined ? (kelompokId ? Number(kelompokId) : null) : undefined)
+    : undefined;
+  await db.update(kegiatan).set({ judul: judul !== undefined ? String(judul).trim() : undefined, deskripsi, tanggal, tanggalSelesai: tanggalSelesai !== undefined ? (tanggalSelesai || null) : undefined, jam, jamMulai: jamMulai !== undefined ? (jamMulai || jam || null) : undefined, jamSelesai: jamSelesai !== undefined ? (jamSelesai || null) : undefined, lokasi, desaId: nextDesaId, kelompokId: nextKelompokId, kategoriAcara, kategoriCustom, lat: lat !== undefined ? (lat != null && lat !== "" ? Number(lat) : null) : undefined, lng: lng !== undefined ? (lng != null && lng !== "" ? Number(lng) : null) : undefined, radiusM: radiusM !== undefined ? Number(radiusM) : undefined, gpsRequired: gpsRequired !== undefined ? (gpsRequired ? 1 : 0) : undefined, openBeforeMinutes: openBeforeMinutes !== undefined ? Number(openBeforeMinutes) : undefined, ...targetFilters } as any).where(eq(kegiatan.id, id));
   // Replace peserta if provided
-  const peserta = body.peserta as { generusId?: string; kelompokId?: number; desaId?: number }[] | undefined;
-  if (peserta !== undefined) {
+  if (pesertaCheck.provided) {
+    const peserta = pesertaCheck.peserta;
     await db.delete(kegiatanPeserta).where(eq(kegiatanPeserta.kegiatanId, id));
     if (peserta.length > 0) {
       await db.insert(kegiatanPeserta).values(peserta.map((p) => {
@@ -484,13 +749,24 @@ r.put("/:id", async (c) => {
 r.delete("/:id", async (c) => {
   const id = c.req.param("id");
   const session = c.get("user" as any) as any;
+  if (!isAdminRole(session.role)) return c.json({ error: "Hanya admin yang dapat menghapus kegiatan" }, 403);
   const db = getDb(c.env);
-  const existing: any = await db.query.kegiatan.findFirst({ where: eq(kegiatan.id, id) });
+  const existing: any = await db.query.kegiatan.findFirst({ where: and(eq(kegiatan.id, id), isNull(kegiatan.deletedAt)) });
   if (!existing) return c.json({ error: "Tidak ditemukan" }, 404);
-  if (session.role === "admin_desa" && session.desaId && existing.desaId !== session.desaId) return c.json({ error: "Forbidden" }, 403);
-  if (session.role === "admin_kelompok" && session.kelompokId && existing.kelompokId !== session.kelompokId) return c.json({ error: "Forbidden" }, 403);
-  await db.delete(kegiatan).where(eq(kegiatan.id, id));
-  return c.json({ success: true });
+  if (session.role === "admin_desa" && (!session.desaId || existing.desaId !== session.desaId)) return c.json({ error: "Forbidden" }, 403);
+  if (session.role === "admin_kelompok" && (!session.kelompokId || existing.kelompokId !== session.kelompokId)) return c.json({ error: "Forbidden" }, 403);
+  const nowIso = new Date().toISOString();
+  await db.update(kegiatan).set({ deletedAt: nowIso } as any).where(eq(kegiatan.id, id));
+  try {
+    const { logAuditActivity } = await import("../utils/audit");
+    await logAuditActivity(c.env as any, {
+      action: "kegiatan_soft_delete",
+      userId: session.userId,
+      targetId: id,
+      details: { judul: existing.judul, tanggal: existing.tanggal },
+    });
+  } catch {}
+  return c.json({ success: true, softDeleted: true });
 });
 
 // GET /undangan-masuk — daftar undangan pending untuk admin yang login

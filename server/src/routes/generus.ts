@@ -4,14 +4,15 @@ import { generus, desa, kelompok, users, settings, absensi, kegiatan } from "../
 import { getDb } from "../utils/db";
 import { requireAuth } from "../middleware/auth";
 import { decryptPasswordSymmetric, encryptPasswordSymmetric } from "../services/crypto";
+import { parseJsonStringArray, serializeStringArray } from "../../../shared/dapukan";
 
 type Env = { DB: D1Database; JWT_SECRET: string; [k: string]: unknown };
 const r = new Hono<{ Bindings: Env }>();
 
 function generateNomorUnik() { return `GNR${Math.floor(100000 + Math.random() * 900000)}`; }
 
-function buildWhereClause(session: any, search?: string, _ignoreRoleRestriction?: boolean, statusNikah?: string, desaId?: string, kelompokId?: string, jenisKelamin?: string, _status?: string, kategoriUsia?: string, _notInMandiri?: boolean, isGenerus?: boolean, pendidikan?: string, _mandiriDesaId?: string, _mandiriDaerahId?: string, _mandiriKelompokId?: string, isPnkb?: boolean) {
-  const conditions: any[] = [];
+function buildWhereClause(session: any, search?: string, _ignoreRoleRestriction?: boolean, statusNikah?: string, desaId?: string, kelompokId?: string, jenisKelamin?: string, _status?: string, kategoriUsia?: string, _notInMandiri?: boolean, isGenerus?: boolean, pendidikan?: string, _mandiriDesaId?: string, _mandiriDaerahId?: string, _mandiriKelompokId?: string, isPnkb?: boolean, dapukan?: string) {
+  const conditions: any[] = [isNull(generus.deletedAt)];
   if (isPnkb) conditions.push(or(like(generus.nomorUnik, 'PNKB-%'), like(generus.nomorUnik, 'PNB-%')));
   else if (isGenerus) {
     conditions.push(eq(generus.isGenerus, 1));
@@ -38,6 +39,10 @@ function buildWhereClause(session: any, search?: string, _ignoreRoleRestriction?
     else conditions.push(or(like(generus.nama, `%${t}%`), like(generus.nomorUnik, `%${t}%`), like(desa.nama, `%${t}%`), like(kelompok.nama, `%${t}%`), like(generus.alamat, `%${t}%`)));
   }
   if (jenisKelamin && (jenisKelamin === "L" || jenisKelamin === "P")) conditions.push(eq(generus.jenisKelamin, jenisKelamin as any));
+  if (dapukan && dapukan !== "all") {
+    const dTrim = dapukan.trim();
+    if (dTrim) conditions.push(like(generus.dapukan, `%${dTrim}%`));
+  }
   // Exclude admin accounts — they are not real anggota
   conditions.push(sql`${generus.id} NOT IN (SELECT generus_id FROM users WHERE generus_id IS NOT NULL AND role IN ('admin_daerah', 'admin_desa', 'admin_kelompok'))`);
   return (conditions.length > 0 ? and(...conditions) : undefined) as any;
@@ -282,10 +287,11 @@ r.get("/", async (c) => {
   const status = url.searchParams.get("status") || "all";
   const kategoriUsia = url.searchParams.get("kategoriUsia") || "all";
   const pendidikan = url.searchParams.get("pendidikan") || "all";
+  const dapukan = (url.searchParams.get("dapukan") || "").trim();
   const sortBy = url.searchParams.get("sortBy") || "nama";
   const order = url.searchParams.get("order") || "asc";
   const offset = (page - 1) * limit;
-  const finalWhere = buildWhereClause(session, search, all, statusNikah, desaId, kelompokId, jenisKelamin, status, kategoriUsia, _notInMandiri, filterIsGenerus, pendidikan, undefined, undefined, undefined, isPnkb);
+  const finalWhere = buildWhereClause(session, search, all, statusNikah, desaId, kelompokId, jenisKelamin, status, kategoriUsia, _notInMandiri, filterIsGenerus, pendidikan, undefined, undefined, undefined, isPnkb, dapukan);
   const whereClause: any = finalWhere;
   const canSeePrivateData = ["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role);
   const commonSelect: any = {
@@ -294,7 +300,7 @@ r.get("/", async (c) => {
     desaId: generus.desaId, kelompokId: generus.kelompokId, desaNama: desa.nama, kelompokNama: kelompok.nama, foto: generus.foto, avatarId: generus.avatarId, instagram: generus.instagram,
     tanggalLahir: generus.tanggalLahir, tempatLahir: generus.tempatLahir, kategoriUsia: generus.kategoriUsia, kategori: generus.kategori, jenisKelamin: generus.jenisKelamin,
     kategoriMudaMudi: generus.kategoriMudaMudi, asalDaerah: generus.asalDaerah, domisiliAnak: generus.domisiliAnak, domisiliOrtu: generus.domisiliOrtu, isDomisiliOrtuSama: generus.isDomisiliOrtuSama, hobi: generus.hobi, hobiDetail: generus.hobiDetail,
-    noTelp: canSeePrivateData ? generus.noTelp : sql`NULL`, namaOrtu: canSeePrivateData ? generus.namaOrtu : sql`NULL`, namaAyah: canSeePrivateData ? generus.namaAyah : sql`NULL`, namaIbu: canSeePrivateData ? generus.namaIbu : sql`NULL`, alamat: generus.alamat, pendidikan: generus.pendidikan, kelas: generus.kelas, namaSekolah: generus.namaSekolah, jurusan: generus.jurusan, semester: generus.semester, pekerjaan: generus.pekerjaan, jabatan: generus.jabatan, persetujuanBiodata: generus.persetujuanBiodata, statusNikah: generus.statusNikah, suku: generus.suku, makananMinumanFavorit: generus.makananMinumanFavorit, kriteriaPasangan: generus.kriteriaPasangan, createdAt: generus.createdAt,
+    noTelp: canSeePrivateData ? generus.noTelp : sql`NULL`, namaOrtu: canSeePrivateData ? generus.namaOrtu : sql`NULL`, namaAyah: canSeePrivateData ? generus.namaAyah : sql`NULL`, namaIbu: canSeePrivateData ? generus.namaIbu : sql`NULL`, alamat: generus.alamat, pendidikan: generus.pendidikan, kelas: generus.kelas, namaSekolah: generus.namaSekolah, jurusan: generus.jurusan, semester: generus.semester, pekerjaan: generus.pekerjaan, jabatan: generus.jabatan, persetujuanBiodata: generus.persetujuanBiodata, statusNikah: generus.statusNikah, suku: generus.suku, makananMinumanFavorit: generus.makananMinumanFavorit, kriteriaPasangan: generus.kriteriaPasangan, dapukan: generus.dapukan, createdAt: generus.createdAt,
   };
   const orderByClause: any[] = [];
   orderByClause.push(order === "desc" ? sql`${generus.nama} DESC` : sql`${generus.nama} ASC`);
@@ -303,7 +309,8 @@ r.get("/", async (c) => {
   if (isExport) {
     let query: any = db.select(commonSelect).from(generus).leftJoin(users, eq(generus.id, users.generusId)).leftJoin(desa, eq(generus.desaId, desa.id)).leftJoin(kelompok, eq(generus.kelompokId, kelompok.id));
     let data: any[] = await query.where(finalWhere).orderBy(...orderByClause);
-    if (session.role === "admin_daerah") data = await Promise.all(data.map(async (item: any) => ({ ...item, passwordPlain: await decryptPasswordSymmetric(c.env, item.passwordPlain as string) })));
+    if (session.role === "admin_daerah") data = await Promise.all(data.map(async (item: any) => ({ ...item, passwordPlain: await decryptPasswordSymmetric(c.env, item.passwordPlain as string), dapukanList: parseJsonStringArray(item.dapukan) })));
+    else data = data.map((item: any) => ({ ...item, dapukanList: parseJsonStringArray(item.dapukan) }));
     return c.json({ data, total: data.length, page: 1, limit: data.length, meta: { total: data.length, page: 1, limit: data.length } } as unknown as any, 200, { "Cache-Control": "no-store" } as any);
   }
 
@@ -313,7 +320,8 @@ r.get("/", async (c) => {
 
   const [dataRaw, countResult] = await Promise.all([dataQuery.where(whereClause).orderBy(...orderByClause).limit(limit).offset(offset), countQuery.where(whereClause)]);
   let data: any[] = dataRaw;
-  if (session.role === "admin_daerah") data = await Promise.all(data.map(async (item: any) => ({ ...item, passwordPlain: await decryptPasswordSymmetric(c.env, item.passwordPlain as string) })));
+  if (session.role === "admin_daerah") data = await Promise.all(data.map(async (item: any) => ({ ...item, passwordPlain: await decryptPasswordSymmetric(c.env, item.passwordPlain as string), dapukanList: parseJsonStringArray(item.dapukan) })));
+  else data = data.map((item: any) => ({ ...item, dapukanList: parseJsonStringArray(item.dapukan) }));
   return c.json({ data, total: Number(countResult[0]?.count || 0), page, limit, meta: { total: Number(countResult[0]?.count || 0), page, limit } } as unknown as any, 200, { "Cache-Control": "no-store" } as any);
 });
 
@@ -323,7 +331,7 @@ r.post("/", async (c) => {
   const { mapJenisKelaminToDb } = await import("../../../shared/validation");
   const rawJK = body.jenisKelamin ? mapJenisKelaminToDb(String(body.jenisKelamin)) : null;
   const jenisKelamin = rawJK ?? body.jenisKelamin;
-  const { nama, tempatLahir, tanggalLahir, kategoriUsia, kategori, kategoriMudaMudi, asalDaerah, domisiliAnak, domisiliOrtu, isDomisiliOrtuSama, alamat, noTelp, noTelpOrtu, namaOrtu, namaAyah, namaIbu, pendidikan, kelas, namaSekolah, jurusan, semester, pekerjaan, jabatan, persetujuanBiodata, statusNikah, desaId, kelompokId, hobi, hobiDetail, avatarId, makananMinumanFavorit, suku, foto } = body;
+  const { nama, tempatLahir, tanggalLahir, kategoriUsia, kategori, kategoriMudaMudi, asalDaerah, domisiliAnak, domisiliOrtu, isDomisiliOrtuSama, alamat, noTelp, noTelpOrtu, namaOrtu, namaAyah, namaIbu, pendidikan, kelas, namaSekolah, jurusan, semester, pekerjaan, jabatan, persetujuanBiodata, statusNikah, desaId, kelompokId, hobi, hobiDetail, avatarId, makananMinumanFavorit, suku, foto, dapukan } = body;
   if (!nama || !jenisKelamin || !desaId) return c.json({ error: "Nama dan Wilayah wajib diisi" }, 400);
   const db = getDb(c.env);
   const duplicateConditions: any[] = [];
@@ -373,6 +381,7 @@ r.post("/", async (c) => {
     kelompokId: kelompokId ? Number(kelompokId) : null,
     hobi: hobi ?? null, hobiDetail: hobiDetail ?? null, avatarId: avatarId ?? null,
     makananMinumanFavorit, suku, foto: foto || null,
+    dapukan: serializeStringArray(dapukan),
     createdBy: session.userId, isGenerus: 1,
   } as any);
   let finalEmail = body.email ? String(body.email).toLowerCase() : `${nomorUnik.toLowerCase()}@gencar.com`;
@@ -528,6 +537,7 @@ r.get("/:id", async (c) => {
 
   return c.json({
     ...row,
+    dapukanList: parseJsonStringArray(row.dapukan),
     stats: {
       total: totalAbsen,
       hadir: hadirCount,
@@ -546,7 +556,7 @@ r.get("/:id", async (c) => {
   });
 });
 
-r.patch("/:id", async (c) => {
+async function handleUpdateGenerus(c: any) {
   const id = c.req.param("id");
   const session = c.get("user" as any) as any;
   const body: any = await c.req.json().catch(() => ({}));
@@ -556,6 +566,10 @@ r.patch("/:id", async (c) => {
   if (session.role === "admin_desa" && session.desaId && existing.desaId !== session.desaId) return c.json({ error: "Forbidden" }, 403);
   if (session.role === "admin_kelompok" && session.kelompokId && existing.kelompokId !== session.kelompokId) return c.json({ error: "Forbidden" }, 403);
   const patchData: any = { ...body };
+  delete patchData.dapukanList;
+  if (body.dapukan !== undefined) {
+    patchData.dapukan = serializeStringArray(body.dapukan);
+  }
   if (body.namaAyah !== undefined || body.namaIbu !== undefined) {
     const ayah = body.namaAyah !== undefined ? String(body.namaAyah || "").trim() : (existing.namaAyah || "");
     const ibu = body.namaIbu !== undefined ? String(body.namaIbu || "").trim() : (existing.namaIbu || "");
@@ -567,18 +581,42 @@ r.patch("/:id", async (c) => {
   }
   await db.update(generus).set({ ...patchData, updatedAt: sql`(datetime('now'))` } as any).where(eq(generus.id, id));
   return c.json({ success: true });
-});
+}
+
+r.patch("/:id", handleUpdateGenerus);
+r.put("/:id", handleUpdateGenerus);
 
 r.delete("/:id", async (c) => {
   const id = c.req.param("id");
   const session = c.get("user" as any) as any;
+  if (!["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role)) {
+    return c.json({ error: "Hanya admin yang dapat menghapus peserta" }, 403);
+  }
   const db = getDb(c.env);
-  const existing: any = await db.query.generus.findFirst({ where: eq(generus.id, id) });
+  const existing: any = await db.query.generus.findFirst({ where: and(eq(generus.id, id), isNull(generus.deletedAt)) });
   if (!existing) return c.json({ error: "Tidak ditemukan" }, 404);
-  if (session.role === "admin_desa" && session.desaId && existing.desaId !== session.desaId) return c.json({ error: "Forbidden" }, 403);
-  if (session.role === "admin_kelompok" && session.kelompokId && existing.kelompokId !== session.kelompokId) return c.json({ error: "Forbidden" }, 403);
-  await db.delete(generus).where(eq(generus.id, id));
-  return c.json({ success: true });
+  if (session.role === "admin_desa" && (!session.desaId || existing.desaId !== session.desaId)) return c.json({ error: "Forbidden" }, 403);
+  if (session.role === "admin_kelompok" && (!session.kelompokId || existing.kelompokId !== session.kelompokId)) return c.json({ error: "Forbidden" }, 403);
+  const nowIso = new Date().toISOString();
+  await db.update(generus).set({ deletedAt: nowIso, updatedAt: nowIso } as any).where(eq(generus.id, id));
+  // Soft-delete akun user terkait & bebaskan email agar bisa daftar ulang jika diperlukan
+  const linkedUsers = await db.select().from(users).where(and(eq(users.generusId, id), isNull(users.deletedAt)));
+  const archivedEmails: string[] = [];
+  for (const u of linkedUsers) {
+    const archivedEmail = `deleted_${Date.now()}_${u.email}`;
+    archivedEmails.push(u.email);
+    await db.update(users).set({ deletedAt: nowIso, email: archivedEmail } as any).where(eq(users.id, u.id));
+  }
+  try {
+    const { logAuditActivity } = await import("../utils/audit");
+    await logAuditActivity(c.env as any, {
+      action: "generus_soft_delete",
+      userId: session.userId,
+      targetId: id,
+      details: { nama: existing.nama, nomorUnik: existing.nomorUnik, archivedEmails },
+    });
+  } catch {}
+  return c.json({ success: true, softDeleted: true });
 });
 
 export default r;

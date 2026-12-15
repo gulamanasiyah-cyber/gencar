@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Briefcase, Store, MessagesSquare, UserCheck, Eye, EyeOff, Info, CheckCircle2, AlertCircle } from "lucide-react";
 import PageHeader from "../../components/admin/PageHeader";
+import ChangePasswordCard from "../../components/ChangePasswordCard";
+import NotificationToggle from "../../components/NotificationToggle";
 import { useFeatureFlags } from "../../lib/featureFlags";
 import type { FeatureFlagKey } from "../../../../shared/featureFlags";
 
@@ -247,6 +249,11 @@ export default function AdminFeatureSettingsPage() {
             </div>
           );
         })}
+      </div>
+
+      <div style={{ marginTop: 20, display: "grid", gap: 16 }}>
+        <NotificationToggle role="admin_daerah" isAdminDaerah />
+        <ChangePasswordCard />
       </div>
     </div>
   );

@@ -1,10 +1,13 @@
 import { useMemo, useState } from "react";
-import { Users, User, BarChart3, LogOut, Home, HelpCircle, Briefcase, Store, Menu, X } from "lucide-react";
+import { Users, User, BarChart3, LogOut, Home, HelpCircle, Briefcase, Store, Menu, X, Camera, LifeBuoy } from "lucide-react";
 import type { MemberIdentity } from "./types";
 import { startMemberTour } from "../../lib/tours/tourMember";
 import { useFeatureFlags } from "../../lib/featureFlags";
+import { useAuth } from "../../lib/auth";
+import { apiFetch } from "../../lib/api";
+import { ProfilePhotoPicker } from "../../components/ProfilePhotoPicker";
 
-export type MemberPageKey = "beranda" | "komunitas" | "pekerjaan" | "profil" | "statistik";
+export type MemberPageKey = "beranda" | "komunitas" | "pekerjaan" | "profil" | "statistik" | "tickets";
 
 export default function MemberShell({
   page,
@@ -12,6 +15,7 @@ export default function MemberShell({
   me,
   onExit,
   onLogout,
+  onFotoUpdated,
   children,
 }: {
   page: MemberPageKey;
@@ -19,10 +23,45 @@ export default function MemberShell({
   me: MemberIdentity;
   onExit: () => void;
   onLogout?: () => void;
+  onFotoUpdated?: (fotoUrl: string) => void;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const { features } = useFeatureFlags();
+  const { user, refresh } = useAuth();
+  const [mandatoryFoto, setMandatoryFoto] = useState("");
+  const [savingFoto, setSavingFoto] = useState(false);
+  const [fotoErr, setFotoErr] = useState<string | null>(null);
+  const [fotoSaved, setFotoSaved] = useState(false);
+
+  const needsMandatoryFoto =
+    user?.role === "generus" &&
+    user?.hasFoto === false &&
+    Boolean(me.id) &&
+    !me.foto &&
+    !fotoSaved;
+
+  async function saveMandatoryFoto() {
+    if (!mandatoryFoto) {
+      setFotoErr("Pilih dan unggah foto profil terlebih dahulu.");
+      return;
+    }
+    setSavingFoto(true);
+    setFotoErr(null);
+    try {
+      await apiFetch("/api/profile", {
+        method: "PUT",
+        body: JSON.stringify({ foto: mandatoryFoto }),
+      });
+      setFotoSaved(true);
+      onFotoUpdated?.(mandatoryFoto);
+      void refresh();
+    } catch (e: unknown) {
+      setFotoErr(e instanceof Error ? e.message : "Gagal menyimpan foto profil.");
+    } finally {
+      setSavingFoto(false);
+    }
+  }
 
   const NAV = useMemo(() => {
     const items: { key: MemberPageKey; label: string; icon: typeof Home; id?: string }[] = [
@@ -41,6 +80,7 @@ export default function MemberShell({
     }
     items.push({ key: "profil", label: "Profil", icon: User });
     items.push({ key: "statistik", label: "Statistik", icon: BarChart3 });
+    items.push({ key: "tickets", label: "Tiket", icon: LifeBuoy });
     return items;
   }, [features.komunitas, features.pekerjaan, features.lapak]);
   return (
@@ -141,6 +181,59 @@ export default function MemberShell({
       </nav>
 
       <main className="member-main">{children}</main>
+
+      {needsMandatoryFoto && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 1500, display: "grid", placeItems: "center", padding: 16 }}
+        >
+          <div
+            className="modal"
+            style={{ maxWidth: 420, width: "100%", padding: 22, borderRadius: 20, display: "grid", gap: 14 }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  background: "rgba(15, 118, 110, 0.12)",
+                  color: "#0f766e",
+                  display: "grid",
+                  placeItems: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <Camera size={20} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>Lengkapi Foto Profil</h3>
+                <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
+                  Foto profil wajib diisi agar identitasmu terverifikasi saat absensi & kegiatan.
+                </p>
+              </div>
+            </div>
+
+            <ProfilePhotoPicker value={mandatoryFoto} onChange={setMandatoryFoto} />
+
+            {fotoErr && (
+              <div style={{ fontSize: 12, color: "#991b1b", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "8px 10px" }}>
+                {fotoErr}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={savingFoto || !mandatoryFoto}
+              onClick={saveMandatoryFoto}
+              style={{ width: "100%", fontWeight: 800 }}
+            >
+              {savingFoto ? "Menyimpan Foto..." : "Simpan Foto Profil"}
+            </button>
+          </div>
+        </div>
+      )}
 
       <nav
         className="member-bottom"

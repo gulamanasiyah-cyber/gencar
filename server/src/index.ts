@@ -21,6 +21,9 @@ import lowonganRoutes from "./routes/lowongan";
 import pengumumanRoutes from "./routes/pengumuman";
 import lapakRoutes from "./routes/lapak";
 import komunitasRoutes from "./routes/komunitas";
+import kegiatanFotoRoutes from "./routes/kegiatanFoto";
+import ticketsRoutes from "./routes/tickets";
+import fcmRoutes from "./routes/fcm";
 import { uaBlock, rateLimitAuth, bodyLimit, hideDbErrors } from "./middleware/security";
 import { requireCsrf } from "./middleware/csrf";
 
@@ -76,6 +79,7 @@ app.route("/api/auth", authRoutes);
 
 // ── Core domain routes ──
 app.route("/api/generus", generusRoutes);
+app.route("/api/kegiatan", kegiatanFotoRoutes);
 app.route("/api/kegiatan", kegiatanRoutes);
 app.route("/api/absensi", absensiRoutes);
 app.route("/api/artikel", artikelRoutes);
@@ -90,7 +94,9 @@ app.route("/api/lowongan", lowonganRoutes);
 app.route("/api/pengumuman", pengumumanRoutes);
 app.route("/api/lapak", lapakRoutes);
 app.route("/api/komunitas", komunitasRoutes);
-// misc hosts /api/scanner, /api/sholat, /api/upload, /api/download, /api/images, /api/dashboard/stats, /api/settings, /api/profile, /api/fcm, /api/webhook
+app.route("/api/tickets", ticketsRoutes);
+app.route("/api/fcm", fcmRoutes);
+// misc hosts /api/scanner, /api/sholat, /api/upload, /api/download, /api/images, /api/dashboard/stats, /api/settings, /api/profile, /api/webhook
 app.route("/api", miscRoutes);
 
 // ── Magic link (Buka Akses Login) — 15 menit, sekali pakai ──

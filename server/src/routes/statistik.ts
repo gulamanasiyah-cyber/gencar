@@ -76,7 +76,7 @@ r.get("/", async (c) => {
       ? eq(generus.kategori, "Generus")
       : null;
 
-  const generusConds: any[] = [];
+  const generusConds: any[] = [isNull(generus.deletedAt)];
   generusConds.push(eq(generus.isGenerus, 1));
   generusConds.push(sql`${generus.id} NOT IN (SELECT generus_id FROM users WHERE generus_id IS NOT NULL AND role IN ('admin_daerah', 'admin_desa', 'admin_kelompok'))`);
   if (effectiveDesaId != null) generusConds.push(eq(generus.desaId, effectiveDesaId));
@@ -87,7 +87,7 @@ r.get("/", async (c) => {
   if (jenjangCond) generusConds.push(jenjangCond);
   const generusWhere = and(...generusConds);
 
-  const kegiatanConds: any[] = [];
+  const kegiatanConds: any[] = [isNull(kegiatan.deletedAt)];
   if (kategoriAcara !== "all") kegiatanConds.push(eq(kegiatan.kategoriAcara, kategoriAcara as any));
   const ownerWilayah: any[] = [];
   if (effectiveDesaId != null) ownerWilayah.push(eq(kegiatan.desaId, effectiveDesaId));
@@ -101,7 +101,7 @@ r.get("/", async (c) => {
   const kegiatanWhere = kegiatanConds.length ? and(...kegiatanConds) : undefined;
   const db = getDb(c.env);
 
-  const absensiBaseConds: any[] = [];
+  const absensiBaseConds: any[] = [isNull(kegiatan.deletedAt), isNull(generus.deletedAt)];
   if (from) absensiBaseConds.push(sql`${kegiatan.tanggal} >= ${from}`);
   if (to) absensiBaseConds.push(sql`${kegiatan.tanggal} <= ${to}`);
   if (kategoriAcara !== "all") absensiBaseConds.push(eq(kegiatan.kategoriAcara, kategoriAcara as any));

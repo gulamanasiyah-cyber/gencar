@@ -22,6 +22,7 @@ export function getEventTimeWindow(k: {
   jamMulai?: string | null;
   jamSelesai?: string | null;
   jam?: string | null;
+  openBeforeMinutes?: number | null;
 }): EventTimeWindow {
   const hasTimeInfo = Boolean(k.jamMulai || k.jamSelesai || k.jam);
   const startTimeStr = k.jamMulai || k.jam || "00:00";
@@ -45,7 +46,10 @@ export function getEventTimeWindow(k: {
     end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
   }
 
-  const windowOpen = new Date(start.getTime() - 30 * 60 * 1000);
+  const openBefore = typeof k.openBeforeMinutes === "number" && k.openBeforeMinutes >= 0 && k.openBeforeMinutes <= 120
+    ? k.openBeforeMinutes
+    : 15;
+  const windowOpen = new Date(start.getTime() - openBefore * 60 * 1000);
   const windowClose = end;
 
   return { start, end, windowOpen, windowClose };

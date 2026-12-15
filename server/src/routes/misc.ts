@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, sql, isNull } from "drizzle-orm";
 import { settings, generus, kegiatan, absensi, users, fcmTokens, desa, kelompok } from "../../../shared/schema";
 import { FEATURE_FLAGS_SETTING_KEY, type FeatureFlags } from "../../../shared/featureFlags";
 import { getDb } from "../utils/db";
@@ -213,10 +213,10 @@ r.get("/images/:filename", async (c) => {
 r.get("/dashboard/stats", requireAuth(), async (c) => {
   const db = getDb(c.env);
   const [gCount, kCount, aCount, uCount] = await Promise.all([
-    db.select({ count: sql<number>`count(*)` }).from(generus).then((r: any) => Number(r[0]?.count || 0)),
-    db.select({ count: sql<number>`count(*)` }).from(kegiatan).then((r: any) => Number(r[0]?.count || 0)),
+    db.select({ count: sql<number>`count(*)` }).from(generus).where(isNull(generus.deletedAt)).then((r: any) => Number(r[0]?.count || 0)),
+    db.select({ count: sql<number>`count(*)` }).from(kegiatan).where(isNull(kegiatan.deletedAt)).then((r: any) => Number(r[0]?.count || 0)),
     db.select({ count: sql<number>`count(*)` }).from(absensi).then((r: any) => Number(r[0]?.count || 0)),
-    db.select({ count: sql<number>`count(*)` }).from(users).then((r: any) => Number(r[0]?.count || 0)),
+    db.select({ count: sql<number>`count(*)` }).from(users).where(isNull(users.deletedAt)).then((r: any) => Number(r[0]?.count || 0)),
   ]);
   return c.json({ generus: gCount, kegiatan: kCount, absensi: aCount, users: uCount });
 });
@@ -527,14 +527,28 @@ r.post("/admin/registrations/:userId/reject", requireAuth(), async (c) => {
     return c.json({ error: "Admin Kelompok hanya dapat menolak pendaftaran di kelompoknya sendiri" }, 403);
   }
 
+  const nowIso = new Date().toISOString();
+  const originalEmail = target.email;
+  const archivedEmail = `rejected_${Date.now()}_${originalEmail}`;
+
   await db
     .update(users)
     .set({
       approvalStatus: "rejected",
       approvedBy: session.userId,
-      approvedAt: new Date().toISOString(),
+      approvedAt: nowIso,
+      deletedAt: nowIso,
+      email: archivedEmail,
     } as any)
     .where(eq(users.id, targetUserId));
+
+  // Soft-delete data generus terkait agar tidak menjadi data yatim di daftar anggota
+  if (target.generusId) {
+    await db
+      .update(generus)
+      .set({ deletedAt: nowIso, updatedAt: nowIso } as any)
+      .where(eq(generus.id, target.generusId));
+  }
 
   try {
     const { logAuditActivity } = await import("../utils/audit");
@@ -542,7 +556,7 @@ r.post("/admin/registrations/:userId/reject", requireAuth(), async (c) => {
       action: "registration_reject",
       userId: session.userId,
       targetId: targetUserId,
-      details: { email: target.email, desaId: target.desaId, kelompokId: target.kelompokId },
+      details: { email: originalEmail, archivedEmail, generusId: target.generusId ?? null, desaId: target.desaId, kelompokId: target.kelompokId },
     });
   } catch {}
   return c.json({ success: true });
@@ -640,6 +654,17 @@ r.put("/profile", requireAuth(), async (c) => {
     if (body.alamat !== undefined) gUpdate.alamat = body.alamat;
     if (body.noTelp !== undefined) gUpdate.noTelp = body.noTelp;
     if (body.pekerjaan !== undefined) gUpdate.pekerjaan = body.pekerjaan;
+    if (body.dapukan !== undefined) {
+      if (Array.isArray(body.dapukan)) {
+        const clean = Array.from(new Set(body.dapukan.map((x: unknown) => String(x ?? "").trim()).filter(Boolean)));
+        gUpdate.dapukan = clean.length ? JSON.stringify(clean) : null;
+      } else if (typeof body.dapukan === "string") {
+        const s = body.dapukan.trim();
+        gUpdate.dapukan = s || null;
+      } else if (body.dapukan === null) {
+        gUpdate.dapukan = null;
+      }
+    }
     if (body.foto !== undefined) gUpdate.foto = body.foto;
     if (body.avatarId !== undefined) gUpdate.avatarId = body.avatarId;
     if (body.avatarStyle !== undefined) gUpdate.avatarId = body.avatarStyle;

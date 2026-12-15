@@ -143,6 +143,8 @@ export default function MemberHomePage({ me, kegiatanList = [], go }: { me: Memb
   const [izinKegiatanList, setIzinKegiatanList] = useState<ConflictKegiatan[]>([]);
   const [izinKegiatanId, setIzinKegiatanId] = useState("");
   const [izinAlasan, setIzinAlasan] = useState("");
+  const [izinBuktiFoto, setIzinBuktiFoto] = useState("");
+  const [izinUploading, setIzinUploading] = useState(false);
   const [izinSaving, setIzinSaving] = useState(false);
   const [izinErr, setIzinErr] = useState<string | null>(null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -175,7 +177,25 @@ export default function MemberHomePage({ me, kegiatanList = [], go }: { me: Memb
   useEffect(() => {
     ambilGps();
     startScan();
+    const handleLeave = () => {
+      void stopScan();
+    };
+    const handleVisibility = () => {
+      if (document.hidden) {
+        void stopScan();
+      } else if (!scannedRef.current && !scannerRef.current) {
+        void startScan();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("pagehide", handleLeave);
+    window.addEventListener("beforeunload", handleLeave);
+    window.addEventListener("blur", handleLeave);
     return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("pagehide", handleLeave);
+      window.removeEventListener("beforeunload", handleLeave);
+      window.removeEventListener("blur", handleLeave);
       void stopScan();
     };
   }, []);
@@ -254,6 +274,7 @@ export default function MemberHomePage({ me, kegiatanList = [], go }: { me: Memb
   async function openModalIzin() {
     setIzinErr(null);
     setIzinAlasan("");
+    setIzinBuktiFoto("");
     setIzinKegiatanId("");
     setIzinOpen(true);
     try {
@@ -262,15 +283,49 @@ export default function MemberHomePage({ me, kegiatanList = [], go }: { me: Memb
     } catch { setIzinKegiatanList([]); }
   }
 
+  async function handleUploadBuktiIzin(file: File | null) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setIzinErr("File bukti izin harus berupa gambar (JPG/PNG/WebP).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setIzinErr("Ukuran foto bukti izin maksimal 5 MB.");
+      return;
+    }
+    setIzinUploading(true);
+    setIzinErr(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await apiFetch<{ url?: string; key?: string }>("/api/upload", {
+        method: "POST",
+        body: fd,
+      });
+      const uploaded = res?.url || (res?.key ? `/api/images/${res.key}` : "");
+      if (!uploaded) throw new Error("Gagal mengunggah foto bukti izin");
+      setIzinBuktiFoto(uploaded);
+    } catch (e: any) {
+      setIzinErr(e?.message || "Gagal mengunggah foto bukti izin");
+    } finally {
+      setIzinUploading(false);
+    }
+  }
+
   async function submitIzin() {
     if (!izinKegiatanId) { setIzinErr("Pilih kegiatan dulu"); return; }
     if (izinAlasan.trim().length < 5) { setIzinErr("Alasan minimal 5 karakter"); return; }
+    if (!izinBuktiFoto) { setIzinErr("Foto bukti izin wajib diunggah"); return; }
     setIzinSaving(true);
     setIzinErr(null);
     try {
       await apiFetch("/api/absensi/izin", {
         method: "POST",
-        body: JSON.stringify({ kegiatanId: izinKegiatanId, alasan: izinAlasan.trim() }),
+        body: JSON.stringify({
+          kegiatanId: izinKegiatanId,
+          alasan: izinAlasan.trim(),
+          buktiFoto: izinBuktiFoto,
+        }),
       });
       setIzinOpen(false);
       void loadRiwayat();
@@ -314,12 +369,22 @@ export default function MemberHomePage({ me, kegiatanList = [], go }: { me: Memb
 
   async function stopScan() {
     const s = scannerRef.current;
-    if (!s) return;
-    try {
-      await s.stop();
-      s.clear();
-    } catch {}
     scannerRef.current = null;
+    if (s) {
+      try {
+        await s.stop();
+        s.clear();
+      } catch {}
+    }
+    // Fallback: pastikan semua track kamera benar-benar dilepas saat keluar web / pindah tab
+    try {
+      const videos = document.querySelectorAll<HTMLVideoElement>("#qr-reader video");
+      videos.forEach((v) => {
+        const stream = v.srcObject as MediaStream | null;
+        stream?.getTracks().forEach((t) => t.stop());
+        v.srcObject = null;
+      });
+    } catch {}
   }
 
   function resetScan() {
@@ -1074,16 +1139,85 @@ export default function MemberHomePage({ me, kegiatanList = [], go }: { me: Memb
                   />
                   <span style={{ fontSize: 10, color: "var(--muted)" }}>{izinAlasan.length}/300</span>
                 </label>
+                <div style={{ display: "grid", gap: 6, textAlign: "left" }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Foto Bukti Izin *</span>
+                  {izinBuktiFoto ? (
+                    <div style={{ display: "grid", gap: 6 }}>
+                      <img
+                        src={izinBuktiFoto}
+                        alt="Bukti izin"
+                        style={{ width: "100%", maxHeight: 180, objectFit: "cover", borderRadius: 10, border: "1px solid var(--line)" }}
+                      />
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <label className="btn btn-ghost btn-sm" style={{ flex: 1, justifyContent: "center", cursor: "pointer" }}>
+                          {izinUploading ? "Mengunggah…" : "Ganti Foto"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            style={{ display: "none" }}
+                            disabled={izinUploading}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0] ?? null;
+                              e.target.value = "";
+                              void handleUploadBuktiIzin(f);
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ color: "#dc2626" }}
+                          onClick={() => setIzinBuktiFoto("")}
+                          disabled={izinUploading}
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <label
+                      style={{
+                        display: "grid",
+                        placeItems: "center",
+                        gap: 4,
+                        padding: "16px 12px",
+                        borderRadius: 10,
+                        border: "1.5px dashed var(--line)",
+                        background: "#fafafa",
+                        cursor: izinUploading ? "wait" : "pointer",
+                        textAlign: "center",
+                      }}
+                    >
+                      <span style={{ fontSize: 13, fontWeight: 700, color: "var(--primary)" }}>
+                        {izinUploading ? "Mengunggah foto…" : "+ Pilih / Ambil Foto Bukti Izin"}
+                      </span>
+                      <span style={{ fontSize: 11, color: "var(--muted)" }}>
+                        Wajib unggah gambar (surat dokter, surat tugas, dll. — maks. 5 MB)
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        style={{ display: "none" }}
+                        disabled={izinUploading}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] ?? null;
+                          e.target.value = "";
+                          void handleUploadBuktiIzin(f);
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
                 {izinErr && (
                   <div style={{ fontSize: 12, color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "8px 10px" }}>
                     {izinErr}
                   </div>
                 )}
                 <div style={{ display: "flex", gap: 8 }}>
-                  <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setIzinOpen(false)} disabled={izinSaving}>
+                  <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setIzinOpen(false)} disabled={izinSaving || izinUploading}>
                     Batal
                   </button>
-                  <button type="button" className="btn btn-primary" style={{ flex: 1, fontWeight: 800 }} onClick={submitIzin} disabled={izinSaving}>
+                  <button type="button" className="btn btn-primary" style={{ flex: 1, fontWeight: 800 }} onClick={submitIzin} disabled={izinSaving || izinUploading || !izinBuktiFoto}>
                     {izinSaving ? "Mengirim…" : "Kirim Izin"}
                   </button>
                 </div>

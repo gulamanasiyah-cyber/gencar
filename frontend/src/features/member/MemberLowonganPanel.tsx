@@ -911,7 +911,7 @@ export default function MemberLowonganPanel({ mode = "member" }: { mode?: "membe
                             style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, padding: "4px 8px", color: "#059669" }}
                           >
                             <RotateCcw size={13} />
-                            <span>{item.hiddenReason === "pending_approval" ? "Setujui" : "Pulihkan"}</span>
+                            <span>{(item.hiddenReason as string | null) === "pending_approval" ? "Setujui" : "Pulihkan"}</span>
                           </button>
                         ) : (
                           <button

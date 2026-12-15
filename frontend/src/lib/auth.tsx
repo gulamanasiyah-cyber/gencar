@@ -10,6 +10,8 @@ export type AuthUser = {
   desaId?: number | null;
   kelompokId?: number | null;
   generusId?: string | null;
+  foto?: string | null;
+  hasFoto?: boolean;
 };
 
 type AuthState = {

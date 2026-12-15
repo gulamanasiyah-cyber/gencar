@@ -67,7 +67,9 @@ export const generus = sqliteTable("generus", {
   instagram: text("instagram"),
   kriteriaPasangan: text("kriteria_pasangan"),
   isGenerus: integer("is_generus").default(0),
+  dapukan: text("dapukan"), // JSON array of dapukan tags (e.g. ["Pengurus","Sekretaris"])
   createdBy: text("created_by"),
+  deletedAt: text("deleted_at"),
   createdAt: text("created_at").default(sql`(datetime('now'))`),
   updatedAt: text("updated_at").default(sql`(datetime('now'))`),
 }, (table) => ({
@@ -81,6 +83,7 @@ export const generus = sqliteTable("generus", {
   noTelpIdx: index("generus_no_telp_idx").on(table.noTelp),
   kategoriMudaMudiIdx: index("generus_kategori_muda_mudi_idx").on(table.kategoriMudaMudi),
   avatarIdIdx: index("generus_avatar_id_idx").on(table.avatarId),
+  deletedAtIdx: index("generus_deleted_at_idx").on(table.deletedAt),
 }));
 
 export const users = sqliteTable("users", {
@@ -100,6 +103,7 @@ export const users = sqliteTable("users", {
     .default("approved"),
   approvedBy: text("approved_by"),
   approvedAt: text("approved_at"),
+  deletedAt: text("deleted_at"),
   createdAt: text("created_at").default(sql`(datetime('now'))`),
 }, (table) => ({
   nameIdx: index("users_name_idx").on(table.name),
@@ -109,6 +113,7 @@ export const users = sqliteTable("users", {
   roleIdx: index("users_role_idx").on(table.role),
   generusIdIdx: index("users_generus_id_idx").on(table.generusId),
   approvalStatusIdx: index("users_approval_status_idx").on(table.approvalStatus),
+  deletedAtIdx: index("users_deleted_at_idx").on(table.deletedAt),
 }));
 
 // ── Kegiatan — delta: kategoriAcara enum + kategoriCustom + judul template + GPS ──
@@ -128,10 +133,18 @@ export const kegiatan = sqliteTable("kegiatan", {
   lng: real("lng"),
   radiusM: integer("radius_m").default(100),
   gpsRequired: integer("gps_required").default(0),
+  openBeforeMinutes: integer("open_before_minutes").default(15),
+  targetJenjang: text("target_jenjang"), // JSON array of jenjang (Generus / USMAN)
+  targetPendidikan: text("target_pendidikan"), // JSON array of pendidikan (SMP / SMA / Kuliah / Sarjana)
+  targetJenisKelamin: text("target_jenis_kelamin"), // JSON array of ["L","P"]
+  targetStatusNikah: text("target_status_nikah"), // JSON array of ["Belum Menikah","Menikah"]
+  targetKategoriMudaMudi: text("target_kategori_muda_mudi"), // JSON array of ["perantauan","pribumi"]
+  targetDapukan: text("target_dapukan"), // JSON array of dapukan tags
   desaId: integer("desa_id").references(() => desa.id, { onDelete: "cascade" }),
   kelompokId: integer("kelompok_id").references(() => kelompok.id, { onDelete: "cascade" }),
   createdBy: text("created_by"),
   alphaProcessedAt: text("alpha_processed_at"), // Timestamp saat sweep alpha selesai memproses
+  deletedAt: text("deleted_at"),
   createdAt: text("created_at").default(sql`(datetime('now'))`),
 }, (table) => ({
   desaIdIdx: index("kegiatan_desa_id_idx").on(table.desaId),
@@ -139,6 +152,7 @@ export const kegiatan = sqliteTable("kegiatan", {
   tanggalIdx: index("kegiatan_tanggal_idx").on(table.tanggal),
   kategoriAcaraIdx: index("kegiatan_kategori_acara_idx").on(table.kategoriAcara),
   alphaProcessedAtIdx: index("kegiatan_alpha_processed_at_idx").on(table.alphaProcessedAt),
+  deletedAtIdx: index("kegiatan_deleted_at_idx").on(table.deletedAt),
 }));
 
 // ── Absensi — delta: lat/lng/accuracy/isGpsValid + qrWilayahLevel ──
@@ -155,6 +169,7 @@ export const absensi = sqliteTable("absensi", {
   timestamp: text("timestamp").default(sql`(datetime('now'))`),
   keterangan: text("keterangan", { enum: ["hadir", "izin", "alpha"] }).default("hadir"),
   catatan: text("catatan"),                                                                // Keterangan / Alasan
+  buktiFoto: text("bukti_foto"),                                                           // URL foto bukti izin
   izinSumber: text("izin_sumber", { enum: ["ajuan", "bentrok"] }),                        // Asal status izin
   lat: real("lat"),
   lng: real("lng"),
@@ -471,14 +486,59 @@ export type NewRundownApproval = typeof rundownApproval.$inferInsert;
 export const fcmTokens = sqliteTable("fcm_tokens", {
   id: text("id").primaryKey(),
   phone: text("phone").notNull(),
+  userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+  generusId: text("generus_id").references(() => generus.id, { onDelete: "cascade" }),
   token: text("token").notNull().unique(),
+  platform: text("platform"),
   createdAt: text("created_at").default(sql`(datetime('now'))`),
+  updatedAt: text("updated_at").default(sql`(datetime('now'))`),
 }, (table) => ({
   phoneIdx: index("fcm_tokens_phone_idx").on(table.phone),
+  userIdIdx: index("fcm_tokens_user_id_idx").on(table.userId),
+  generusIdIdx: index("fcm_tokens_generus_id_idx").on(table.generusId),
 }));
 
 export type FcmToken = typeof fcmTokens.$inferSelect;
 export type NewFcmToken = typeof fcmTokens.$inferInsert;
+
+// ── Foto Dokumentasi Kegiatan ──
+export const kegiatanFoto = sqliteTable("kegiatan_foto", {
+  id: text("id").primaryKey(),
+  kegiatanId: text("kegiatan_id").notNull().references(() => kegiatan.id, { onDelete: "cascade" }),
+  url: text("url").notNull(),
+  caption: text("caption"),
+  uploadedBy: text("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: text("created_at").default(sql`(datetime('now'))`),
+}, (table) => ({
+  kegiatanIdIdx: index("kegiatan_foto_kegiatan_id_idx").on(table.kegiatanId),
+}));
+
+export type KegiatanFoto = typeof kegiatanFoto.$inferSelect;
+export type NewKegiatanFoto = typeof kegiatanFoto.$inferInsert;
+
+// ── Ticketing Bug Report & Feature Request ──
+export const tickets = sqliteTable("tickets", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  generusId: text("generus_id").references(() => generus.id, { onDelete: "set null" }),
+  type: text("type", { enum: ["bug", "feature"] }).notNull().default("bug"),
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  priority: text("priority", { enum: ["low", "medium", "high"] }).notNull().default("medium"),
+  status: text("status", { enum: ["open", "in_progress", "resolved", "closed"] }).notNull().default("open"),
+  screenshotUrl: text("screenshot_url"),
+  adminNote: text("admin_note"),
+  resolvedBy: text("resolved_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: text("created_at").default(sql`(datetime('now'))`),
+  updatedAt: text("updated_at").default(sql`(datetime('now'))`),
+}, (table) => ({
+  userIdIdx: index("tickets_user_id_idx").on(table.userId),
+  statusIdx: index("tickets_status_idx").on(table.status),
+  typeIdx: index("tickets_type_idx").on(table.type),
+}));
+
+export type Ticket = typeof tickets.$inferSelect;
+export type NewTicket = typeof tickets.$inferInsert;
 
 export const lowongan = sqliteTable("lowongan", {
   id: text("id").primaryKey(),

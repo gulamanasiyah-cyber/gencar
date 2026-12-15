@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { eq, and, like, or, sql } from "drizzle-orm";
+import { eq, and, like, or, sql, isNull } from "drizzle-orm";
 import { absensi, generus, kegiatan, desa, kelompok, kegiatanPeserta } from "../../../shared/schema";
 import { getDb } from "../utils/db";
 import { isDiundang } from "../utils/undangan";
@@ -51,12 +51,12 @@ r.get("/upcoming", async (c) => {
   const resolvedGenerus: any = await db.query.generus.findFirst({ where: eq(generus.id, user.generusId) });
   if (!resolvedGenerus) return c.json([]);
 
-  // Semua kegiatan yang dilihat generus (eligible scope): reuse pola list kegiatan member
-  const allKegiatan: any[] = await db.select().from(kegiatan);
+  // Semua kegiatan aktif (belum dihapus) yang dilihat generus (eligible scope)
+  const allKegiatan: any[] = await db.select().from(kegiatan).where(isNull(kegiatan.deletedAt));
   const existingRows: any[] = await db.select({ kegiatanId: absensi.kegiatanId }).from(absensi).where(eq(absensi.generusId, resolvedGenerus.id));
   const doneSet = new Set(existingRows.map((r: any) => r.kegiatanId));
   const { isGenerusEligibleForKegiatan } = await import("../utils/eligibility");
-  const pesertaRows: any[] = await db.select().from(kegiatanPeserta).where(eq(kegiatanPeserta.status, "approved")).catch(() => []);
+  const pesertaRows: any[] = await db.select().from(kegiatanPeserta).catch(() => []);
   const byKegiatan = new Map<string, any[]>();
   for (const p of pesertaRows) {
     if (!byKegiatan.has(p.kegiatanId)) byKegiatan.set(p.kegiatanId, []);
@@ -66,8 +66,12 @@ r.get("/upcoming", async (c) => {
     id: resolvedGenerus.id,
     desaId: resolvedGenerus.desaId ?? null,
     kelompokId: resolvedGenerus.kelompokId ?? null,
+    kategoriUsia: resolvedGenerus.kategoriUsia ?? null,
+    kategori: resolvedGenerus.kategori ?? null,
     jenisKelamin: resolvedGenerus.jenisKelamin ?? null,
+    statusNikah: resolvedGenerus.statusNikah ?? null,
     kategoriMudaMudi: resolvedGenerus.kategoriMudaMudi ?? null,
+    dapukan: resolvedGenerus.dapukan ?? null,
     pendidikan: resolvedGenerus.pendidikan ?? null,
     tanggalLahir: resolvedGenerus.tanggalLahir ?? null,
   };
@@ -94,16 +98,36 @@ r.get("/upcoming", async (c) => {
 r.post("/izin", async (c) => {
   const session = c.get("user" as any) as any;
   const body: any = await c.req.json().catch(() => ({}));
-  const { kegiatanId, alasan } = body;
+  const { kegiatanId, alasan, buktiFoto } = body;
   if (!kegiatanId) return c.json({ error: "kegiatanId diperlukan" }, 400);
   if (!alasan || String(alasan).trim().length < 5) return c.json({ error: "Alasan minimal 5 karakter" }, 400);
+  const cleanBukti = typeof buktiFoto === "string" ? buktiFoto.trim() : "";
+  if (!cleanBukti) return c.json({ error: "Foto bukti izin wajib diunggah" }, 400);
   const db = getDb(c.env);
   const user: any = await db.query.users.findFirst({ where: eq((await import("../../../shared/schema")).users.id, session.userId) });
   if (!user?.generusId) return c.json({ error: "Akun belum taut generus" }, 400);
-  const resolvedGenerus: any = await db.query.generus.findFirst({ where: eq(generus.id, user.generusId) });
+  const resolvedGenerus: any = await db.query.generus.findFirst({ where: and(eq(generus.id, user.generusId), isNull(generus.deletedAt)) });
   if (!resolvedGenerus) return c.json({ error: "Generus tidak ditemukan" }, 404);
-  const target: any = await db.query.kegiatan.findFirst({ where: eq(kegiatan.id, kegiatanId) });
+  const target: any = await db.query.kegiatan.findFirst({ where: and(eq(kegiatan.id, kegiatanId), isNull(kegiatan.deletedAt)) });
   if (!target) return c.json({ error: "Kegiatan tidak ditemukan" }, 404);
+  // Pastikan generus memang wajib ikut kegiatan ini
+  const targetPesertaRows: any[] = await db.select().from(kegiatanPeserta).where(eq(kegiatanPeserta.kegiatanId, kegiatanId)).catch(() => []);
+  const scope = {
+    id: resolvedGenerus.id,
+    desaId: resolvedGenerus.desaId ?? null,
+    kelompokId: resolvedGenerus.kelompokId ?? null,
+    kategoriUsia: resolvedGenerus.kategoriUsia ?? null,
+    kategori: resolvedGenerus.kategori ?? null,
+    jenisKelamin: resolvedGenerus.jenisKelamin ?? null,
+    statusNikah: resolvedGenerus.statusNikah ?? null,
+    kategoriMudaMudi: resolvedGenerus.kategoriMudaMudi ?? null,
+    dapukan: resolvedGenerus.dapukan ?? null,
+    pendidikan: resolvedGenerus.pendidikan ?? null,
+    tanggalLahir: resolvedGenerus.tanggalLahir ?? null,
+  };
+  if (!isGenerusEligibleForKegiatan(scope, target, targetPesertaRows, null, { skipGps: true })) {
+    return c.json({ error: "Kamu tidak termasuk peserta wajib untuk kegiatan ini, sehingga tidak perlu mengajukan izin" }, 403);
+  }
   // Kegiatan harus MENDATANG (belum lewat)
   const todayStr = getWibDateStr();
   const targetEndTanggal = target.tanggalSelesai || target.tanggal;
@@ -121,6 +145,7 @@ r.post("/izin", async (c) => {
     kelompokId: resolvedGenerus.kelompokId ?? null,
     keterangan: "izin",
     catatan: `Izin (ajuan): ${String(alasan).trim()}`,
+    buktiFoto: cleanBukti,
     izinSumber: "ajuan",
     timestamp: new Date().toISOString(),
   } as any);
@@ -139,7 +164,7 @@ r.get("/", async (c) => {
     if (targetKegiatan.kelompokId !== null && targetKegiatan.kelompokId != session.kelompokId) return c.json({ error: "Tidak diizinkan" }, 403);
     if (targetKegiatan.desaId !== null && targetKegiatan.desaId != session.desaId) return c.json({ error: "Tidak diizinkan" }, 403);
   }
-  const data = await db.select({ id: absensi.id, kegiatanId: absensi.kegiatanId, generusId: absensi.generusId, timestamp: absensi.timestamp, keterangan: absensi.keterangan, generusNama: generus.nama, generusNomorUnik: generus.nomorUnik, generusKategori: generus.kategori, generusJenisKelamin: generus.jenisKelamin, desaId: generus.desaId, desaNama: desa.nama, kelompokId: generus.kelompokId, kelompokNama: kelompok.nama }).from(absensi).leftJoin(generus, eq(absensi.generusId, generus.id)).leftJoin(desa, eq(generus.desaId, desa.id)).leftJoin(kelompok, eq(generus.kelompokId, kelompok.id)).where(eq(absensi.kegiatanId, kegiatanId));
+  const data = await db.select({ id: absensi.id, kegiatanId: absensi.kegiatanId, generusId: absensi.generusId, timestamp: absensi.timestamp, keterangan: absensi.keterangan, catatan: absensi.catatan, buktiFoto: absensi.buktiFoto, generusNama: generus.nama, generusNomorUnik: generus.nomorUnik, generusKategori: generus.kategori, generusJenisKelamin: generus.jenisKelamin, desaId: generus.desaId, desaNama: desa.nama, kelompokId: generus.kelompokId, kelompokNama: kelompok.nama }).from(absensi).leftJoin(generus, eq(absensi.generusId, generus.id)).leftJoin(desa, eq(generus.desaId, desa.id)).leftJoin(kelompok, eq(generus.kelompokId, kelompok.id)).where(eq(absensi.kegiatanId, kegiatanId));
   return c.json(data, 200, { "Cache-Control": "no-store" } as any);
 });
 
@@ -221,16 +246,13 @@ async function buildEligibleSets(
   userLocation: { lat: number; lng: number } | null,
   now: Date
 ) {
-  const allKegiatan: any[] = await db.select().from(kegiatan);
+  const allKegiatan: any[] = await db.select().from(kegiatan).where(isNull(kegiatan.deletedAt));
   const active = allKegiatan.filter((k: any) => isEventActiveNow(k, now));
   const kegIds = active.map((k: any) => k.id);
   let pesertaRows: any[] = [];
   if (kegIds.length > 0) {
-    const targetConds: any[] = [eq(kegiatanPeserta.generusId, resolvedGenerus.id)];
-    if (resolvedGenerus.kelompokId != null) targetConds.push(eq(kegiatanPeserta.kelompokId, resolvedGenerus.kelompokId));
-    if (resolvedGenerus.desaId != null) targetConds.push(eq(kegiatanPeserta.desaId, resolvedGenerus.desaId));
     pesertaRows = await db.select().from(kegiatanPeserta).where(
-      and(eq(kegiatanPeserta.status, "approved"), or(...targetConds))
+      sql`${kegiatanPeserta.kegiatanId} IN (${sql.join(kegIds.map((id: string) => sql`${id}`), sql`, `)})`
     ).catch(() => []);
   }
   const byKegiatan = new Map<string, any[]>();
@@ -242,8 +264,12 @@ async function buildEligibleSets(
     id: resolvedGenerus.id,
     desaId: resolvedGenerus.desaId ?? null,
     kelompokId: resolvedGenerus.kelompokId ?? null,
+    kategoriUsia: resolvedGenerus.kategoriUsia ?? null,
+    kategori: resolvedGenerus.kategori ?? null,
     jenisKelamin: resolvedGenerus.jenisKelamin ?? null,
+    statusNikah: resolvedGenerus.statusNikah ?? null,
     kategoriMudaMudi: resolvedGenerus.kategoriMudaMudi ?? null,
+    dapukan: resolvedGenerus.dapukan ?? null,
     pendidikan: resolvedGenerus.pendidikan ?? null,
     tanggalLahir: resolvedGenerus.tanggalLahir ?? null,
   };

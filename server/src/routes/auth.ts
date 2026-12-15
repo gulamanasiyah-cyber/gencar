@@ -1,9 +1,9 @@
 import { Hono } from "hono";
-import { eq } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 import { users, generus } from "../../../shared/schema";
 import { getDb } from "../utils/db";
 import { getFeatureFlags } from "../utils/featureFlags";
-import { createToken, setSessionCookie, clearSessionCookie, extractToken, verifyToken } from "../middleware/auth";
+import { createToken, setSessionCookie, clearSessionCookie, extractToken, verifyToken, requireAuth } from "../middleware/auth";
 import { setCsrfCookie } from "../middleware/csrf";
 import { isTokenRevoked } from "../utils/cache";
 import { sanitizeString, detectPromptInjection } from "../utils/sanitize";
@@ -36,7 +36,11 @@ type Env = { DB: D1Database; JWT_SECRET: string; APP_ENCRYPTION_KEY?: string; [k
 const auth = new Hono<{ Bindings: Env }>();
 
 async function checkLoginApprovalBlock(user: any, env: Env): Promise<string | null> {
-  if (!user || user.role !== "generus") return null;
+  if (!user) return "Akun tidak ditemukan.";
+  if (user.deletedAt) {
+    return "Akun ini telah dinonaktifkan atau dihapus. Silakan hubungi pengurus wilayah.";
+  }
+  if (user.role !== "generus") return null;
   const status = String(user.approvalStatus ?? "approved");
   if (status === "rejected") {
     return "Pendaftaran akun Anda ditolak oleh admin wilayah. Silakan hubungi pengurus terkait.";
@@ -184,24 +188,132 @@ auth.get("/me", async (c) => {
   if (!token || isTokenRevoked(token)) return c.json({ user: null }, 200);
   const payload = await verifyToken(token, c.env);
   if (!payload) return c.json({ user: null }, 200);
-  if (payload.role === "generus") {
-    try {
-      const db = getDb(c.env);
-      const user: any = await db.query.users.findFirst({ where: eq(users.id, payload.userId) });
-      const block = await checkLoginApprovalBlock(user, c.env);
-      if (block) return c.json({ user: null }, 200);
-    } catch {}
-  }
-  return c.json({ user: payload });
+  let foto: string | null = null;
+  let hasFoto = true;
+  try {
+    const db = getDb(c.env);
+    const user: any = await db.query.users.findFirst({ where: eq(users.id, payload.userId) });
+    if (!user || user.deletedAt) return c.json({ user: null }, 200);
+    const block = await checkLoginApprovalBlock(user, c.env);
+    if (block) return c.json({ user: null }, 200);
+    if (payload.role === "generus" && user.generusId) {
+      const g: any = await db.query.generus.findFirst({ where: and(eq(generus.id, user.generusId), isNull(generus.deletedAt)) });
+      if (!g) return c.json({ user: null }, 200);
+      foto = g.foto || null;
+      hasFoto = Boolean(g.foto && String(g.foto).trim().length > 0);
+    }
+  } catch {}
+  return c.json({ user: { ...payload, foto, hasFoto } });
 });
 
-auth.post("/reset-password", async (c) => {
-  const { email, newPassword } = await c.req.json().catch(() => ({}));
-  if (!email || !newPassword || String(newPassword).length < 8) return c.json({ error: "Email dan password baru (min 8) wajib" }, 400);
-  const cleanEmail = sanitizeString(String(email)).toLowerCase();
+auth.post("/change-password", requireAuth(), async (c) => {
+  const session = c.get("user" as any) as any;
+  const { currentPassword, newPassword } = await c.req.json().catch(() => ({}));
+  if (!currentPassword || !newPassword) {
+    return c.json({ error: "Password saat ini dan password baru wajib diisi" }, 400);
+  }
+  if (String(newPassword).length < 8) {
+    return c.json({ error: "Password baru minimal 8 karakter" }, 400);
+  }
+  if (String(newPassword) === String(currentPassword)) {
+    return c.json({ error: "Password baru tidak boleh sama dengan password saat ini" }, 400);
+  }
   const db = getDb(c.env);
-  const user: any = await db.query.users.findFirst({ where: eq(users.email, cleanEmail) });
-  if (!user) return c.json({ error: "Email tidak ditemukan" }, 404);
+  const user: any = await db.query.users.findFirst({ where: and(eq(users.id, session.userId), isNull(users.deletedAt)) });
+  if (!user) return c.json({ error: "Akun tidak ditemukan" }, 404);
+
+  let valid = false;
+  try {
+    const bcrypt = await import("bcryptjs");
+    valid = bcrypt.compareSync(String(currentPassword), user.passwordHash);
+  } catch {
+    valid = String(currentPassword) === user.passwordHash;
+  }
+  if (!valid) return c.json({ error: "Password saat ini salah" }, 400);
+
+  let hash: string;
+  try {
+    const bcrypt = await import("bcryptjs");
+    hash = bcrypt.hashSync(String(newPassword), 12);
+  } catch {
+    hash = String(newPassword);
+  }
+  let plain: string | null = null;
+  try {
+    const { encryptPasswordSymmetric } = await import("../services/crypto");
+    plain = await encryptPasswordSymmetric(c.env, String(newPassword));
+  } catch {}
+  await db.update(users).set({ passwordHash: hash, passwordPlain: plain } as any).where(eq(users.id, user.id));
+  try {
+    const { logAuditActivity } = await import("../utils/audit");
+    await logAuditActivity(c.env as any, {
+      action: "change_password",
+      userId: session.userId,
+      targetId: user.id,
+    });
+  } catch {}
+  return c.json({ success: true });
+});
+
+auth.post("/reset-password", requireAuth(), async (c) => {
+  const session = c.get("user" as any) as any;
+  const adminRoles = ["admin_daerah", "admin_desa", "admin_kelompok"];
+  if (!adminRoles.includes(session.role)) {
+    return c.json({ error: "Hanya admin yang dapat mereset password pengguna lain" }, 403);
+  }
+  const { email, generusId, userId, newPassword } = await c.req.json().catch(() => ({}));
+  if (!newPassword || String(newPassword).length < 8) {
+    return c.json({ error: "Password baru minimal 8 karakter" }, 400);
+  }
+  if (!email && !generusId && !userId) {
+    return c.json({ error: "Target akun (generusId, userId, atau email) wajib diisi" }, 400);
+  }
+
+  const db = getDb(c.env);
+  let targetUser: any = null;
+  if (userId) {
+    targetUser = await db.query.users.findFirst({
+      where: and(eq(users.id, String(userId)), isNull(users.deletedAt)),
+    });
+  } else if (generusId) {
+    targetUser = await db.query.users.findFirst({
+      where: and(eq(users.generusId, String(generusId)), isNull(users.deletedAt)),
+    });
+  } else if (email) {
+    const cleanEmail = sanitizeString(String(email)).toLowerCase();
+    targetUser = await db.query.users.findFirst({
+      where: and(eq(users.email, cleanEmail), isNull(users.deletedAt)),
+    });
+  }
+
+  if (!targetUser) {
+    return c.json(
+      {
+        error: generusId
+          ? "Anggota ini belum memiliki akun login (belum aktivasi/daftar)"
+          : "Akun pengguna tidak ditemukan",
+      },
+      404
+    );
+  }
+
+  // Scope check untuk admin_desa & admin_kelompok
+  if (session.role !== "admin_daerah") {
+    if (targetUser.role !== "generus" || !targetUser.generusId) {
+      return c.json({ error: "Hanya Admin Daerah yang dapat mereset password akun admin lain" }, 403);
+    }
+    const gRow: any = await db.query.generus.findFirst({
+      where: and(eq(generus.id, targetUser.generusId), isNull(generus.deletedAt)),
+    });
+    if (!gRow) return c.json({ error: "Data anggota tidak ditemukan" }, 404);
+    if (session.role === "admin_desa" && Number(gRow.desaId) !== Number(session.desaId)) {
+      return c.json({ error: "Anda hanya dapat mengganti password anggota di desa Anda" }, 403);
+    }
+    if (session.role === "admin_kelompok" && Number(gRow.kelompokId) !== Number(session.kelompokId)) {
+      return c.json({ error: "Anda hanya dapat mengganti password anggota di kelompok Anda" }, 403);
+    }
+  }
+
   let hash: string;
   try {
     const bcrypt = await import("bcryptjs");
@@ -212,8 +324,16 @@ auth.post("/reset-password", async (c) => {
     const { encryptPasswordSymmetric } = await import("../services/crypto");
     plain = await encryptPasswordSymmetric(c.env, String(newPassword));
   } catch {}
-  await db.update(users).set({ passwordHash: hash, passwordPlain: plain } as any).where(eq(users.id, user.id));
-  return c.json({ success: true });
+  await db.update(users).set({ passwordHash: hash, passwordPlain: plain } as any).where(eq(users.id, targetUser.id));
+  try {
+    const { logAuditActivity } = await import("../utils/audit");
+    await logAuditActivity(c.env as any, {
+      action: "admin_reset_password",
+      userId: session.userId,
+      targetId: targetUser.id,
+    });
+  } catch {}
+  return c.json({ success: true, email: targetUser.email });
 });
 
 // Public lookups for register form — safe fallback when DB binding missing in wrangler dev local

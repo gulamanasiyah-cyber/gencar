@@ -56,9 +56,17 @@ import {
   Store as IcoStore,
   MessagesSquare as IcoMessagesSquare,
   SlidersHorizontal as IcoSliders,
+  Camera as IcoCamera,
+  LifeBuoy as IcoLifeBuoy,
+  KeyRound as IcoKey,
+  MoreHorizontal as IcoMore,
 } from "lucide-react";
 import MapPickerModal from "./components/MapPickerModal";
 import Kalender from "./components/Kalender";
+import KegiatanFotoGallery from "./components/KegiatanFotoGallery";
+import DapukanPicker from "./components/DapukanPicker";
+import TicketsPage from "./features/tickets/TicketsPage";
+import { parseJsonStringArray } from "../../shared/dapukan";
 import AdminModal from "./components/admin/Modal";
 import KpiCard from "./components/admin/KpiCard";
 import PageHeader from "./components/admin/PageHeader";
@@ -953,6 +961,7 @@ function AdminShell({
     ...(role === "admin_daerah" ? [{ key: "pengaturan", label: "Pengaturan Fitur", icon: <IcoSliders /> }] : []),
     { key: "qr", label: "QR Wilayah", icon: <IcoQr /> },
     { key: "cms", label: "CMS", icon: <IcoFileText /> },
+    { key: "tickets", label: "Tiket & Laporan", icon: <IcoLifeBuoy /> },
     { key: "statistik", label: "Statistik", icon: <IcoBarChart /> },
   ];
 
@@ -972,10 +981,11 @@ function AdminShell({
     ...(role === "admin_daerah" ? [{ key: "wilayah", label: "Wilayah", desc: "Desa & kelompok", icon: <IcoMapPin size={20} /> }] : []),
     ...(role === "admin_daerah" ? [{ key: "pengaturan", label: "Pengaturan Fitur", desc: "Sembunyikan/tampilkan fitur", icon: <IcoSliders size={20} /> }] : []),
     { key: "qr", label: "QR Wilayah", desc: "Kartu presensi QR", icon: <IcoQr size={20} /> },
+    { key: "tickets", label: "Tiket & Laporan", desc: "Bug & request fitur", icon: <IcoLifeBuoy size={20} /> },
     { key: "statistik", label: "Statistik", desc: "Data & grafik muda-mudi", icon: <IcoBarChart size={20} /> },
   ];
 
-  const moreNavKeys = ["pengumuman", "komunitas", "loker", "lapak", "users", "wilayah", "pengaturan", "qr", "statistik"];
+  const moreNavKeys = ["pengumuman", "komunitas", "loker", "lapak", "users", "wilayah", "pengaturan", "qr", "tickets", "statistik"];
   const isMoreActive = moreNavKeys.includes(page);
 
   return (
@@ -1318,6 +1328,25 @@ function AnggotaPage({ role: _role }: { role: AdminRole }) {
   const [detailMember, setDetailMember] = useState<Member | null>(null);
   const [qrMember, setQrMember] = useState<Member | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; nama: string } | null>(null);
+  const [resetPwTarget, setResetPwTarget] = useState<{ id: string; nama: string } | null>(null);
+  const [openCardMenuId, setOpenCardMenuId] = useState<string | null>(null);
+  async function triggerCardMagicLink(generusId: string) {
+    setOpenCardMenuId(null);
+    try {
+      const j = await apiFetch<{ token: string }>("/api/auth/magic/generate", {
+        method: "POST",
+        body: JSON.stringify({ generusId }),
+      });
+      const tok = (j as { token?: string })?.token ?? "";
+      if (!tok) throw new Error("Gagal membuat link");
+      const link = `${window.location.origin}/aktivasi?token=${encodeURIComponent(tok)}`;
+      try { await navigator.clipboard.writeText(link); } catch {}
+      setMagicLinkModal(link);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setMagicLinkModal(`__error:${msg || "Gagal membuat link akses login."}`);
+    }
+  }
   const [members, setMembers] = useState<Member[]>([]);
   const [totalMeta, setTotalMeta] = useState<number | null>(null);
   const [loadingMembers, setLoadingMembers] = useState(false);
@@ -1583,6 +1612,14 @@ function AnggotaPage({ role: _role }: { role: AdminRole }) {
                       <button className="btn btn-ghost row-icon-btn" aria-label="Lihat detail" title="Detail" onClick={() => setDetailMember(m)}><IcoEye size={16} /></button>
                       <button className="btn btn-ghost row-icon-btn" aria-label="Edit" title="Edit" onClick={() => setEditMember(m)}><IcoEdit size={16} /></button>
                       <InlineMagicLinkBtn generusId={m.id} onLink={setMagicLinkModal} />
+                      <button
+                        className="btn btn-ghost row-icon-btn"
+                        aria-label="Ganti password"
+                        title="Ganti password"
+                        onClick={() => setResetPwTarget({ id: m.id, nama: m.nama })}
+                      >
+                        <IcoKey size={16} />
+                      </button>
                       <button className="btn btn-ghost row-icon-btn" aria-label="Buat QR" title="Buat QR" onClick={() => setQrMember(m)}><IcoQr size={16} /></button>
                       <button
                         className="btn btn-ghost row-icon-btn"
@@ -1603,7 +1640,14 @@ function AnggotaPage({ role: _role }: { role: AdminRole }) {
       ) : (
         <div className="cards-grid">
           {filtered.map((m) => (
-            <div key={m.id} className="member-card member-card--compact" role="button" tabIndex={0} onClick={() => setDetailMember(m)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailMember(m); } }}>
+            <div
+              key={m.id}
+              className="member-card member-card--compact"
+              role="button"
+              tabIndex={0}
+              onClick={() => setDetailMember(m)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailMember(m); } }}
+            >
               <div className="member-card-head">
                 <MemberAvatarCircle member={m} size={36} />
                 <div className="member-card-head-info">
@@ -1618,9 +1662,16 @@ function AnggotaPage({ role: _role }: { role: AdminRole }) {
                   </div>
                 </div>
                 <div className="member-card-actions" onClick={(e) => e.stopPropagation()}>
-                  <button className="btn btn-ghost row-icon-btn" aria-label="Lihat detail" title="Detail" onClick={() => setDetailMember(m)}><IcoEye size={15} /></button>
-                  <button className="btn btn-ghost row-icon-btn" aria-label="Edit" title="Edit" onClick={() => setEditMember(m)}><IcoEdit size={15} /></button>
-                  <button className="btn btn-primary row-icon-btn" aria-label="Buat QR" title="Buat QR" style={{ background: "var(--primary)", borderColor: "var(--primary)", color: "#fff" }} onClick={() => setQrMember(m)}><IcoQr size={15} /></button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost row-icon-btn"
+                    aria-label="Menu aksi"
+                    aria-expanded={openCardMenuId === m.id}
+                    title="Menu aksi"
+                    onClick={() => setOpenCardMenuId(m.id)}
+                  >
+                    <IcoMore size={18} />
+                  </button>
                 </div>
               </div>
 
@@ -1637,6 +1688,98 @@ function AnggotaPage({ role: _role }: { role: AdminRole }) {
             </div>
           ))}
           {filtered.length === 0 && <div className="lp-empty-card">Tidak ada anggota di scope ini.</div>}
+
+          {(() => {
+            const menuMember = openCardMenuId ? filtered.find((x) => x.id === openCardMenuId) : null;
+            if (!menuMember) return null;
+            return (
+              <div
+                onClick={() => setOpenCardMenuId(null)}
+                style={{
+                  position: "fixed",
+                  inset: 0,
+                  zIndex: 1200,
+                  background: "rgba(15, 23, 42, 0.45)",
+                  display: "flex",
+                  alignItems: "flex-end",
+                  justifyContent: "center",
+                  padding: 12,
+                }}
+              >
+                <div
+                  role="menu"
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    width: "100%",
+                    maxWidth: 420,
+                    background: "#fff",
+                    borderRadius: 18,
+                    boxShadow: "0 16px 40px rgba(15, 23, 42, 0.22)",
+                    padding: 12,
+                    display: "grid",
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 8px 10px", borderBottom: "1px solid var(--line)", marginBottom: 4 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, fontSize: 14, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{menuMember.nama}</div>
+                      <div className="muted" style={{ fontSize: 11 }}>{menuMember.desa} / {menuMember.kelompok}</div>
+                    </div>
+                    <button type="button" className="btn-close" aria-label="Tutup" onClick={() => setOpenCardMenuId(null)}><IcoX size={16} /></button>
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setOpenCardMenuId(null); setDetailMember(menuMember); }}
+                    style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "11px 12px", border: "none", background: "transparent", borderRadius: 10, fontSize: 14, fontWeight: 600, color: "var(--ink)", cursor: "pointer", textAlign: "left" }}
+                  >
+                    <IcoEye size={16} /> Lihat Detail
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setOpenCardMenuId(null); setEditMember(menuMember); }}
+                    style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "11px 12px", border: "none", background: "transparent", borderRadius: 10, fontSize: 14, fontWeight: 600, color: "var(--ink)", cursor: "pointer", textAlign: "left" }}
+                  >
+                    <IcoEdit size={16} /> Edit Anggota
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setOpenCardMenuId(null); setResetPwTarget({ id: menuMember.id, nama: menuMember.nama }); }}
+                    style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "11px 12px", border: "none", background: "transparent", borderRadius: 10, fontSize: 14, fontWeight: 600, color: "var(--ink)", cursor: "pointer", textAlign: "left" }}
+                  >
+                    <IcoKey size={16} /> Ganti Password
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void triggerCardMagicLink(menuMember.id)}
+                    style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "11px 12px", border: "none", background: "transparent", borderRadius: 10, fontSize: 14, fontWeight: 600, color: "var(--ink)", cursor: "pointer", textAlign: "left" }}
+                  >
+                    <IcoShield size={16} /> Buka Akses Login
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setOpenCardMenuId(null); setQrMember(menuMember); }}
+                    style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "11px 12px", border: "none", background: "transparent", borderRadius: 10, fontSize: 14, fontWeight: 600, color: "var(--ink)", cursor: "pointer", textAlign: "left" }}
+                  >
+                    <IcoQr size={16} /> Buat QR
+                  </button>
+                  <div style={{ height: 1, background: "var(--line)", margin: "4px 2px" }} />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setOpenCardMenuId(null); setDeleteTarget({ id: menuMember.id, nama: menuMember.nama }); }}
+                    style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "11px 12px", border: "none", background: "#fef2f2", borderRadius: 10, fontSize: 14, fontWeight: 700, color: "#dc2626", cursor: "pointer", textAlign: "left" }}
+                  >
+                    <IcoTrash size={16} /> Hapus Anggota
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -1650,6 +1793,11 @@ function AnggotaPage({ role: _role }: { role: AdminRole }) {
           onClose={() => setDetailMember(null)}
           onMagicLink={(link) => {
             setMagicLinkModal(link);
+          }}
+          onResetPassword={() => {
+            const target = { id: detailMember.id, nama: detailMember.nama };
+            setDetailMember(null);
+            setResetPwTarget(target);
           }}
         />
       )}
@@ -1671,11 +1819,153 @@ function AnggotaPage({ role: _role }: { role: AdminRole }) {
           }}
         />
       )}
+      {resetPwTarget && (
+        <AdminResetPasswordModal
+          generusId={resetPwTarget.id}
+          nama={resetPwTarget.nama}
+          onClose={() => setResetPwTarget(null)}
+        />
+      )}
     </div>
   );
 }
 
-function MemberDetailModal({ member, onClose, onMagicLink }: { member: Member; onClose: () => void; onMagicLink?: (link: string) => void }) {
+function AdminResetPasswordModal({
+  generusId,
+  nama,
+  onClose,
+}: {
+  generusId: string;
+  nama: string;
+  onClose: () => void;
+}) {
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [doneEmail, setDoneEmail] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const generateRandom = () => {
+    const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let pw = "";
+    for (let i = 0; i < 10; i++) {
+      pw += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setNewPassword(pw);
+    setConfirmPassword(pw);
+    setShowPw(true);
+    setErr(null);
+  };
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    if (newPassword.length < 8) {
+      setErr("Password baru minimal 8 karakter.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setErr("Konfirmasi password tidak cocok.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ success: boolean; email?: string }>("/api/auth/reset-password", {
+        method: "POST",
+        body: JSON.stringify({ generusId, newPassword }),
+      });
+      setDoneEmail(res?.email ?? "");
+    } catch (ex: unknown) {
+      setErr(ex instanceof Error ? ex.message : "Gagal mengganti password.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AdminModal title="Ganti Password Anggota" onClose={onClose}>
+      {doneEmail !== null ? (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div style={{ padding: "12px 14px", borderRadius: 12, background: "#ecfdf5", border: "1px solid #a7f3d0", color: "#065f46", fontSize: 13 }}>
+            <div style={{ fontWeight: 800, marginBottom: 4 }}>Password berhasil diperbarui</div>
+            <div>Anggota: <b>{nama}</b></div>
+            {doneEmail && <div>Email login: <b>{doneEmail}</b></div>}
+            <div style={{ marginTop: 6 }}>
+              Password baru: <code style={{ background: "#fff", padding: "2px 6px", borderRadius: 6, border: "1px solid #a7f3d0", fontWeight: 700 }}>{newPassword}</code>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                void navigator.clipboard?.writeText(newPassword);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+            >
+              <IcoCopy size={14} /> {copied ? "Tersalin!" : "Salin Password"}
+            </button>
+            <button type="button" className="btn btn-primary" onClick={onClose}>
+              Selesai
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} style={{ display: "grid", gap: 12 }}>
+          <div className="muted" style={{ fontSize: 13 }}>
+            Atur ulang password login untuk <b>{nama}</b>.
+          </div>
+          <div className="field">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+              <label style={{ margin: 0 }}>Password Baru (min. 8 karakter)</label>
+              <button
+                type="button"
+                onClick={generateRandom}
+                style={{ border: "none", background: "transparent", color: "var(--primary)", fontSize: 12, fontWeight: 700, cursor: "pointer", padding: 0 }}
+              >
+                Generate Acak
+              </button>
+            </div>
+            <input
+              type={showPw ? "text" : "password"}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Minimal 8 karakter"
+              required
+              autoFocus
+            />
+          </div>
+          <div className="field">
+            <label>Konfirmasi Password Baru</label>
+            <input
+              type={showPw ? "text" : "password"}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Ketik ulang password baru"
+              required
+            />
+          </div>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)", cursor: "pointer" }}>
+            <input type="checkbox" checked={showPw} onChange={(e) => setShowPw(e.target.checked)} />
+            Tampilkan password
+          </label>
+          {err && <div className="error">{err}</div>}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Batal</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? "Menyimpan..." : "Simpan Password"}
+            </button>
+          </div>
+        </form>
+      )}
+    </AdminModal>
+  );
+}
+
+function MemberDetailModal({ member, onClose, onMagicLink, onResetPassword }: { member: Member; onClose: () => void; onMagicLink?: (link: string) => void; onResetPassword?: () => void }) {
   const [showQr, setShowQr] = useState(false);
   const [showFullAvatar, setShowFullAvatar] = useState(false);
   const [statsData, setStatsData] = useState<{
@@ -1992,7 +2282,7 @@ function MemberDetailModal({ member, onClose, onMagicLink }: { member: Member; o
           </div>
         );
       })()}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8, marginTop: 16 }}>
         <button
           className="btn btn-danger"
           style={{ width: "100%", justifyContent: "center" }}
@@ -2002,6 +2292,16 @@ function MemberDetailModal({ member, onClose, onMagicLink }: { member: Member; o
         </button>
         <OpenAccessButton memberId={member.id} memberName={member.nama} onCopied={onMagicLink} />
       </div>
+      {onResetPassword && (
+        <button
+          type="button"
+          className="btn btn-ghost"
+          style={{ width: "100%", justifyContent: "center", marginTop: 8 }}
+          onClick={onResetPassword}
+        >
+          <IcoKey size={14} /> Ganti Password
+        </button>
+      )}
 
       {/* POPUP SUB-MODAL KEHADIRAN */}
       {activeModalTab === "kehadiran" && (
@@ -3192,6 +3492,7 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
   }
 
   const isGenerus = form.jenjang === "Generus";
+  const [dapukan, setDapukan] = useState<string[]>([]);
   const needAsal = form.kategoriMudaMudi === "perantauan" && !form.asalDaerah.trim();
   const canNext1 =
     form.nama.trim().length >= 2 &&
@@ -3261,6 +3562,7 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
           semester: !isGenerus && usmanNeedsSemester(form.pendidikan) ? form.semester.trim() || undefined : undefined,
           pekerjaan: !isGenerus ? form.pekerjaan.trim() || undefined : undefined,
           jabatan: !isGenerus ? form.jabatan.trim() || undefined : undefined,
+          dapukan: dapukan.length > 0 ? dapukan : undefined,
           persetujuanBiodata: persetujuan ? 1 : 0,
           kategoriMudaMudi: form.kategoriMudaMudi,
           asalDaerah: form.asalDaerah.trim() || undefined,
@@ -3513,6 +3815,7 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
             </label>
             {!form.isOrtuSama && <div className="field"><label>Domisili Ortu *</label><textarea rows={2} value={form.domisiliOrtu} onChange={(e) => setForm({ ...form, domisiliOrtu: e.target.value })} placeholder="Alamat ortu jika berbeda" /></div>}
             <div className="field"><label>No WA Ortu (opsional)</label><input value={form.noTelpOrtu} onChange={(e) => setForm({ ...form, noTelpOrtu: e.target.value })} placeholder="0812..." /></div>
+            <div className="field"><DapukanPicker label="Dapukan / Amanah (opsional)" value={dapukan} onChange={setDapukan} compact /></div>
           </div>
 
           <div style={{ display: "flex", gap: 8 }}>
@@ -3754,6 +4057,7 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
   }
 
   const isGenerus = form.jenjang === "Generus";
+  const [dapukan, setDapukan] = useState<string[]>(() => parseJsonStringArray((member as any).dapukan));
 
   async function handleSave() {
     if (saving) return;
@@ -3780,6 +4084,7 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
         semester: !isGenerus && usmanNeedsSemester(form.pendidikan) ? form.semester.trim() || null : null,
         pekerjaan: !isGenerus ? form.pekerjaan.trim() || null : null,
         jabatan: !isGenerus ? form.jabatan.trim() || null : null,
+        dapukan,
       };
       if (form.tempatLahir) body.tempatLahir = form.tempatLahir.trim();
       if (form.tanggalLahir) body.tanggalLahir = form.tanggalLahir;
@@ -3941,6 +4246,7 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
           </>
         )}
         <div className="field"><label>No WA Ortu</label><input value={form.noTelpOrtu} onChange={(e) => setForm({ ...form, noTelpOrtu: e.target.value })} /></div>
+        <div className="field"><DapukanPicker label="Dapukan / Amanah" value={dapukan} onChange={setDapukan} compact /></div>
         <div className="form-grid-2">
           <div className="field"><label>Kategori Muda-Mudi</label>
             <Select value={form.kategoriMudaMudi} onChange={(v) => setForm({ ...form, kategoriMudaMudi: v as any })} options={[{ value: "pribumi", label: "Pribumi" }, { value: "perantauan", label: "Perantauan" }]} ariaLabel="Kategori Muda-Mudi" />
@@ -3972,7 +4278,7 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
 }
 
 function AbsensiViewerModal({ kegiatan, onClose }: { kegiatan: Kegiatan; onClose: () => void }) {
-  const [rows, setRows] = useState<{ id: string; generusNama: string; generusNomorUnik?: string; generusKategori?: string; generusJenisKelamin?: string; keterangan: string; timestamp: string; desaNama?: string; kelompokNama?: string }[]>([]);
+  const [rows, setRows] = useState<{ id: string; generusNama: string; generusNomorUnik?: string; generusKategori?: string; generusJenisKelamin?: string; keterangan: string; catatan?: string | null; buktiFoto?: string | null; timestamp: string; desaNama?: string; kelompokNama?: string }[]>([]);
   const [pesertaData, setPesertaData] = useState<{ total: number; hadir: number; izin: number; alpha: number; belum: number; peserta: { id: string; nama: string; desaNama: string | null; kelompokNama: string | null; status: string }[] } | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -4035,7 +4341,24 @@ function AbsensiViewerModal({ kegiatan, onClose }: { kegiatan: Kegiatan; onClose
                         <td>{i + 1}</td>
                         <td><strong>{r.generusNama}</strong>{r.generusNomorUnik ? <span className="muted" style={{ fontSize: 11 }}> · {r.generusNomorUnik}</span> : null}</td>
                         <td>{r.kelompokNama ?? r.desaNama ?? "—"}</td>
-                        <td><span className={`pill ${r.keterangan === "hadir" ? "pill-emerald" : r.keterangan === "izin" ? "pill-amber" : "pill-slate"}`} style={{ fontSize: 10, padding: "2px 8px" }}>{r.keterangan}</span></td>
+                        <td>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
+                            <span className={`pill ${r.keterangan === "hadir" ? "pill-emerald" : r.keterangan === "izin" ? "pill-amber" : "pill-slate"}`} style={{ fontSize: 10, padding: "2px 8px" }}>{r.keterangan}</span>
+                            {r.keterangan === "izin" && r.catatan && (
+                              <span className="muted" style={{ fontSize: 11, maxWidth: 220 }}>{r.catatan}</span>
+                            )}
+                            {r.keterangan === "izin" && r.buktiFoto && (
+                              <a
+                                href={r.buktiFoto.startsWith("http") || r.buktiFoto.startsWith("/") ? r.buktiFoto : `/api/images/${r.buktiFoto}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ fontSize: 11, fontWeight: 700, color: "var(--primary)", textDecoration: "underline" }}
+                              >
+                                Lihat Bukti Izin
+                              </a>
+                            )}
+                          </div>
+                        </td>
                         <td className="muted" style={{ fontSize: 11, whiteSpace: "nowrap" }}>{r.timestamp ? new Date(r.timestamp).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "—"}</td>
                       </tr>
                     ))}
@@ -4398,6 +4721,14 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
   const [kategoriFilter, setKategoriFilter] = useState<Kategori | "semua">("semua");
   const [q, setQ] = useState("");
   const [kategori, setKategori] = useState<Kategori>("sambung_rutin");
+  const [openBeforeMinutes, setOpenBeforeMinutes] = useState<string>("15");
+  const [targetJenjang, setTargetJenjang] = useState<string[]>([]);
+  const [targetPendidikan, setTargetPendidikan] = useState<string[]>([]);
+  const [targetJenisKelamin, setTargetJenisKelamin] = useState<string[]>([]);
+  const [targetStatusNikah, setTargetStatusNikah] = useState<string[]>([]);
+  const [targetKategoriMudaMudi, setTargetKategoriMudaMudi] = useState<string[]>([]);
+  const [targetDapukan, setTargetDapukan] = useState<string[]>([]);
+  const [fotoKegiatan, setFotoKegiatan] = useState<Kegiatan | null>(null);
   const [tingkat, setTingkat] = useState<Tingkat>(role === "admin_kelompok" ? "kelompok" : role === "admin_desa" ? "desa" : "daerah");
   const [namaWilayah, setNamaWilayah] = useState(role === "admin_kelompok" ? "" : role === "admin_desa" ? "" : "Cengkareng");
   const [copiedWaId, setCopiedWaId] = useState<string | null>(null);
@@ -4630,6 +4961,13 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
           lng: k.lng ?? null,
           radiusM: (k.radiusM as number) ?? 100,
           gpsRequired: k.gpsRequired ?? 0,
+          openBeforeMinutes: (k as any).openBeforeMinutes ?? 15,
+          targetJenjang: (k as any).targetJenjang ?? null,
+          targetPendidikan: (k as any).targetPendidikan ?? null,
+          targetJenisKelamin: (k as any).targetJenisKelamin ?? null,
+          targetStatusNikah: (k as any).targetStatusNikah ?? null,
+          targetKategoriMudaMudi: (k as any).targetKategoriMudaMudi ?? null,
+          targetDapukan: (k as any).targetDapukan ?? null,
           createdBy: k.createdBy ?? undefined,
           pesertaCount: (k as any).pesertaCount ?? 0,
           pendingPesertaCount: (k as any).pendingPesertaCount ?? 0,
@@ -4650,12 +4988,26 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
 
   useEffect(() => { void loadKegiatan(); }, []);
 
-  // Load existing peserta when editing a kegiatan
+  // Load existing peserta & target kategori when editing a kegiatan
   useEffect(() => {
     if (!editingKegiatan) return;
+    setOpenBeforeMinutes(String((editingKegiatan as any).openBeforeMinutes ?? 15));
+    const tj = parseJsonStringArray((editingKegiatan as any).targetJenjang);
+    const tp = parseJsonStringArray((editingKegiatan as any).targetPendidikan);
+    const tjk = parseJsonStringArray((editingKegiatan as any).targetJenisKelamin);
+    const tsn = parseJsonStringArray((editingKegiatan as any).targetStatusNikah);
+    const tkm = parseJsonStringArray((editingKegiatan as any).targetKategoriMudaMudi);
+    const td = parseJsonStringArray((editingKegiatan as any).targetDapukan);
+    setTargetJenjang(tj);
+    setTargetPendidikan(tp);
+    setTargetJenisKelamin(tjk);
+    setTargetStatusNikah(tsn);
+    setTargetKategoriMudaMudi(tkm);
+    setTargetDapukan(td);
+    const hasAnyTarget = tj.length + tp.length + tjk.length + tsn.length + tkm.length + td.length > 0;
     apiFetch<{ id: string; desaId?: number | null; kelompokId?: number | null; generusId?: string | null }[]>(`/api/kegiatan/${editingKegiatan.id}/peserta-entries`)
       .then((entries) => {
-        if (!entries || entries.length === 0) { setTargetedPeserta(false); return; }
+        if (!entries || entries.length === 0) { setTargetedPeserta(hasAnyTarget); return; }
         setTargetedPeserta(true);
         setPesertaDesaIds(entries.filter((e) => e.desaId && !e.kelompokId && !e.generusId).map((e) => e.desaId!));
         setPesertaKelompokIds(entries.filter((e) => e.kelompokId).map((e) => e.kelompokId!));
@@ -4873,6 +5225,9 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
               <button className="btn btn-ghost row-icon-btn" aria-label="Statistik Kehadiran" title="Statistik Kehadiran" onClick={() => setStatistikKegiatan(k)} style={{ color: "var(--primary)" }}>
                 <IcoBarChart size={15} />
               </button>
+              <button className="btn btn-ghost row-icon-btn" aria-label="Foto Kegiatan" title="Foto Dokumentasi" onClick={() => setFotoKegiatan(k)}>
+                <IcoCamera size={15} />
+              </button>
               <button
                 className="btn btn-ghost row-icon-btn"
                 aria-label="Salin Undangan WA"
@@ -4970,21 +5325,34 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
                   <span className="muted" style={{ fontSize: 11 }}>Kosong = tanpa validasi GPS (opsional). Pasang pin untuk absen berbasis lokasi.</span>
                 )}
               </div>
+              <div className="field">
+                <label>Absen Dibuka Sebelum Acara</label>
+                <Select
+                  value={openBeforeMinutes}
+                  onChange={setOpenBeforeMinutes}
+                  ariaLabel="Absen dibuka sebelum acara"
+                  options={[
+                    { value: "10", label: "10 menit sebelum mulai" },
+                    { value: "15", label: "15 menit sebelum mulai (Default)" },
+                    { value: "30", label: "30 menit sebelum mulai" },
+                  ]}
+                />
+              </div>
               <div id="tour-kegiatan-form-peserta" className="field">
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
                   <div>
                     <label style={{ marginBottom: 0 }}>Peserta Wajib</label>
-                    <div className="muted" style={{ fontSize: 12 }}>{targetedPeserta ? "Pilih siapa yang wajib hadir" : "Semua anggota di tingkat ini wajib hadir"}</div>
+                    <div className="muted" style={{ fontSize: 12 }}>{targetedPeserta ? "Pilih kategori (multi-pilih) atau wilayah/peserta yang wajib hadir" : "Semua anggota di tingkat ini wajib hadir"}</div>
                   </div>
                   <label style={{ position: "relative", display: "inline-block", width: 44, height: 24, cursor: "pointer" }}>
                     <input type="checkbox" checked={targetedPeserta} onChange={() => {
                       if (!targetedPeserta) {
-                        // Saat dinyalakan: auto aktifkan desa atau kelompok pembuat
-                        if (tingkat === "desa" && creatorDesaId != null) {
+                        // Saat dinyalakan: hanya admin_daerah yang auto-pilih desa/kelompok; admin_desa & admin_kelompok langsung pilih target di bawahnya
+                        if (role === "admin_daerah" && tingkat === "desa" && creatorDesaId != null) {
                           setPesertaDesaIds([creatorDesaId]);
                           setPesertaKelompokIds([]);
                           setPesertaGenerusIds([]);
-                        } else if (tingkat === "kelompok" && creatorKelompokId != null) {
+                        } else if (role === "admin_daerah" && tingkat === "kelompok" && creatorKelompokId != null) {
                           setPesertaKelompokIds([creatorKelompokId]);
                           setPesertaDesaIds([]);
                           setPesertaGenerusIds([]);
@@ -4999,6 +5367,12 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
                         setPesertaKelompokIds([]);
                         setPesertaGenerusIds([]);
                         setPesertaFilters({});
+                        setTargetJenjang([]);
+                        setTargetPendidikan([]);
+                        setTargetJenisKelamin([]);
+                        setTargetStatusNikah([]);
+                        setTargetKategoriMudaMudi([]);
+                        setTargetDapukan([]);
                       }
                       setTargetedPeserta((v) => !v);
                     }} style={{ opacity: 0, width: 0, height: 0 }} />
@@ -5008,35 +5382,66 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
                 </div>
                 {targetedPeserta && (
                   <>
-                    <div style={{ display: "grid", gap: 8, marginBottom: 10, padding: 10, border: "1px solid var(--line)", borderRadius: 10, background: "#fff" }}>
+                    <div style={{ display: "grid", gap: 10, marginBottom: 10, padding: 12, border: "1px solid var(--line)", borderRadius: 10, background: "#fff" }}>
+                      <div className="muted" style={{ fontSize: 11 }}>Bisa pilih lebih dari satu di tiap baris (kosongkan jika tidak dibatasi).</div>
                       {([
-                        { key: "pendidikan" as const, label: "Tingkat Pendidikan", items: [
-                          { label: "SD", value: "SD" }, { label: "SMP", value: "SMP" }, { label: "SMA", value: "SMA" },
-                          { label: "Kuliah", value: "Sedang menempuh perguruan tinggi" }, { label: "Sarjana", value: "Sarjana" },
-                        ]},
-                        { key: "kategori" as const, label: "Kategori", items: [
-                          { label: "Pribumi", value: "pribumi" }, { label: "Perantauan", value: "perantauan" },
-                        ]},
-                        { key: "jenisKelamin" as const, label: "Jenis Kelamin", items: [
-                          { label: "Laki-laki", value: "L" }, { label: "Perempuan", value: "P" },
-                        ]},
-                      ]).map((group) => (
-                        <div key={group.key}>
-                          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", marginBottom: 4 }}>{group.label}</div>
+                        {
+                          label: "Jenjang",
+                          state: targetJenjang,
+                          setter: setTargetJenjang,
+                          items: [
+                            { label: "Generus", value: "Generus" },
+                            { label: "USMAN (Usia Mandiri)", value: "USMAN" },
+                          ],
+                        },
+                        {
+                          label: "Pendidikan",
+                          state: targetPendidikan,
+                          setter: setTargetPendidikan,
+                          items: [
+                            { label: "SMP", value: "SMP" },
+                            { label: "SMA", value: "SMA" },
+                            { label: "Kuliah", value: "Kuliah" },
+                            { label: "Sarjana", value: "Sarjana" },
+                          ],
+                        },
+                        {
+                          label: "Kategori Muda-Mudi",
+                          state: targetKategoriMudaMudi,
+                          setter: setTargetKategoriMudaMudi,
+                          items: [{ label: "Pribumi", value: "pribumi" }, { label: "Perantauan", value: "perantauan" }],
+                        },
+                        {
+                          label: "Jenis Kelamin",
+                          state: targetJenisKelamin,
+                          setter: setTargetJenisKelamin,
+                          items: [{ label: "Laki-laki", value: "L" }, { label: "Perempuan", value: "P" }],
+                        },
+                      ] as const).map((grp) => (
+                        <div key={grp.label}>
+                          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", marginBottom: 4 }}>{grp.label}</div>
                           <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                            {group.items.map((f) => {
-                              const isActive = pesertaFilters[group.key] === f.value;
+                            {grp.items.map((opt) => {
+                              const active = grp.state.includes(opt.value);
                               return (
-                                <button key={f.label} type="button" className={`chip ${isActive ? "active" : ""}`}
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  className={`chip ${active ? "active" : ""}`}
                                   style={{ fontSize: 12, padding: "4px 10px" }}
-                                  onClick={() => setPesertaFilters((prev) => ({ ...prev, [group.key]: isActive ? undefined : f.value }))}>
-                                  {f.label}
+                                  onClick={() => grp.setter((prev) => active ? prev.filter((x) => x !== opt.value) : [...prev, opt.value])}
+                                >
+                                  {opt.label}
                                 </button>
                               );
                             })}
                           </div>
                         </div>
                       ))}
+                      <div>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", marginBottom: 4 }}>Dapukan / Amanah</div>
+                        <DapukanPicker value={targetDapukan} onChange={setTargetDapukan} compact allowAnyTingkat />
+                      </div>
                       <div>
                         <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)", marginBottom: 4 }}>Usia (tahun)</div>
                         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -5050,7 +5455,7 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
                         </div>
                       </div>
                     </div>
-                    {desaList.length > 0 && (
+                    {role === "admin_daerah" && desaList.length > 0 && (
                       <div style={{ marginBottom: 8 }}>
                         <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Per Desa</div>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -5089,43 +5494,73 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
                         </div>
                       </div>
                     )}
-                    {kelompokList.length > 0 && (
-                      <PesertaKelompokPicker
-                        kelompokList={kelompokList}
-                        selectedIds={pesertaKelompokIds}
-                        disabledIds={disabledKelompokIds}
-                        onChange={(newKelIds) => {
-                          // Jika user memilih kelompok milik desa pembuat atau desa lain:
-                          // Cek apakah ada kelompok baru yang dipilih dari desa yang saat ini sedang aktif di pesertaDesaIds
-                          const desaIdsToUncheck = new Set<number>();
-                          newKelIds.forEach((kId) => {
-                            const k = kelompokList.find((item) => item.id === kId);
-                            if (k && pesertaDesaIds.includes(k.desaId)) {
-                              desaIdsToUncheck.add(k.desaId);
-                            }
-                          });
-                          if (desaIdsToUncheck.size > 0) {
-                            setPesertaDesaIds((prev) => prev.filter((dId) => !desaIdsToUncheck.has(dId)));
-                          }
-                          setPesertaKelompokIds(newKelIds);
-                        }}
-                        desaList={desaList}
-                      />
-                    )}
-                    {generusList.length > 0 && (
-                      <PesertaAnggotaPicker
-                        generusList={generusList}
-                        selectedIds={pesertaGenerusIds}
-                        disabledIds={disabledGenerusIds}
-                        onChange={setPesertaGenerusIds}
-                        role={role}
-                        userKelompokId={user?.kelompokId}
-                        desaList={desaList}
-                        kelompokList={kelompokList}
-                      />
-                    )}
+                    {(() => {
+                      const scopedKelompokList =
+                        role === "admin_daerah"
+                          ? kelompokList
+                          : role === "admin_desa" && user?.desaId != null
+                          ? kelompokList.filter((k) => k.desaId === user.desaId)
+                          : role === "admin_desa"
+                          ? kelompokList
+                          : [];
+                      const scopedDesaList =
+                        role === "admin_desa" && user?.desaId != null
+                          ? desaList.filter((d) => d.id === user.desaId)
+                          : desaList;
+                      const scopedGenerusList =
+                        role === "admin_daerah"
+                          ? generusList
+                          : role === "admin_desa" && user?.desaId != null
+                          ? generusList.filter((g) => g.desaId === user.desaId)
+                          : role === "admin_kelompok" && user?.kelompokId != null
+                          ? generusList.filter((g) => g.kelompokId === user.kelompokId)
+                          : generusList;
+                      return (
+                        <>
+                          {role !== "admin_kelompok" && scopedKelompokList.length > 0 && (
+                            <PesertaKelompokPicker
+                              kelompokList={scopedKelompokList}
+                              selectedIds={pesertaKelompokIds}
+                              disabledIds={disabledKelompokIds}
+                              onChange={(newKelIds) => {
+                                const desaIdsToUncheck = new Set<number>();
+                                newKelIds.forEach((kId) => {
+                                  const k = kelompokList.find((item) => item.id === kId);
+                                  if (k && pesertaDesaIds.includes(k.desaId)) {
+                                    desaIdsToUncheck.add(k.desaId);
+                                  }
+                                });
+                                if (desaIdsToUncheck.size > 0) {
+                                  setPesertaDesaIds((prev) => prev.filter((dId) => !desaIdsToUncheck.has(dId)));
+                                }
+                                setPesertaKelompokIds(newKelIds);
+                              }}
+                              desaList={scopedDesaList}
+                            />
+                          )}
+                          {scopedGenerusList.length > 0 && (
+                            <PesertaAnggotaPicker
+                              generusList={scopedGenerusList}
+                              selectedIds={pesertaGenerusIds}
+                              disabledIds={disabledGenerusIds}
+                              onChange={setPesertaGenerusIds}
+                              role={role}
+                              userKelompokId={user?.kelompokId}
+                              desaList={scopedDesaList}
+                              kelompokList={role === "admin_kelompok" ? kelompokList.filter((k) => k.id === user?.kelompokId) : scopedKelompokList}
+                            />
+                          )}
+                        </>
+                      );
+                    })()}
                     {(pesertaDesaIds.length + pesertaKelompokIds.length + pesertaGenerusIds.length) > 0 && (
-                      <div className="pill pill-emerald" style={{ marginTop: 8 }}>{pesertaDesaIds.length} desa, {pesertaKelompokIds.length} kelompok, {pesertaGenerusIds.length} anggota dipilih</div>
+                      <div className="pill pill-emerald" style={{ marginTop: 8 }}>
+                        {role === "admin_daerah"
+                          ? `${pesertaDesaIds.length} desa, ${pesertaKelompokIds.length} kelompok, ${pesertaGenerusIds.length} anggota dipilih`
+                          : role === "admin_desa"
+                          ? `${pesertaKelompokIds.length} kelompok, ${pesertaGenerusIds.length} anggota dipilih`
+                          : `${pesertaGenerusIds.length} anggota dipilih`}
+                      </div>
                     )}
                   </>
                 )}
@@ -5167,6 +5602,18 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
                       }
                     } catch {}
                   }
+                  const hasCategoryTarget =
+                    targetJenjang.length > 0 ||
+                    targetPendidikan.length > 0 ||
+                    targetJenisKelamin.length > 0 ||
+                    targetStatusNikah.length > 0 ||
+                    targetKategoriMudaMudi.length > 0 ||
+                    targetDapukan.length > 0;
+                  const hasWilayahTarget = pesertaDesaIds.length > 0 || pesertaKelompokIds.length > 0;
+                  if (targetedPeserta && !hasWilayahTarget && ((pesertaGenerusIds.length === 1) || (!hasCategoryTarget && pesertaGenerusIds.length <= 1))) {
+                    setKegiatanErr("Pemilihan peserta kegiatan wajib lebih dari 1 orang (minimal 2 peserta), atau pilih kategori/wilayah target.");
+                    return;
+                  }
                   setSavingKegiatan(true);
                   setKegiatanErr(null);
                   try {
@@ -5191,12 +5638,21 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
                         lng: Number.isFinite(lng) ? lng : null,
                         radiusM: radius,
                         gpsRequired: Number.isFinite(lat) && Number.isFinite(lng) ? 1 : 0,
+                        openBeforeMinutes: Number(openBeforeMinutes) || 15,
+                        targetJenjang,
+                        targetPendidikan,
+                        targetJenisKelamin,
+                        targetStatusNikah,
+                        targetKategoriMudaMudi,
+                        targetDapukan,
+                        targetedPeserta,
                         peserta: peserta.length > 0 ? peserta : undefined,
                         pesertaFilters: pesertaFilterPayload,
                       }),
                     });
                     setGpsLat(""); setGpsLng(""); setShowForm(false); setEditingKegiatan(null);
                     setTargetedPeserta(false); setPesertaDesaIds([]); setPesertaKelompokIds([]); setPesertaGenerusIds([]); setPesertaFilters({});
+                    setTargetJenjang([]); setTargetPendidikan([]); setTargetJenisKelamin([]); setTargetStatusNikah([]); setTargetKategoriMudaMudi([]); setTargetDapukan([]);
                     void loadKegiatan();
                   } catch (e: unknown) {
                     setKegiatanErr(e instanceof Error ? e.message : String(e));
@@ -5237,6 +5693,20 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
           kegiatanJudul={statistikKegiatan.judul}
           onClose={() => setStatistikKegiatan(null)}
         />
+      )}
+
+      {fotoKegiatan && (
+        <AdminModal title={`Foto Kegiatan · ${fotoKegiatan.judul}`} onClose={() => setFotoKegiatan(null)}>
+          <KegiatanFotoGallery
+            kegiatanId={fotoKegiatan.id}
+            kegiatanJudul={fotoKegiatan.judul}
+            canUpload={
+              role === "admin_daerah" ||
+              (role === "admin_desa" && fotoKegiatan.desaId != null && fotoKegiatan.desaId === user?.desaId) ||
+              (role === "admin_kelompok" && fotoKegiatan.kelompokId != null && fotoKegiatan.kelompokId === user?.kelompokId)
+            }
+          />
+        </AdminModal>
       )}
 
       {deletingKegiatan && (
@@ -6037,6 +6507,25 @@ function WilayahPage({ role }: { role: AdminRole }) {
   const anggotaKelompok = (nama: string) => kelompokCounts[nama] ?? 0;
 
   const [deleteTarget, setDeleteTarget] = useState<{ kind: "desa" | "kelompok"; id: string; nama: string; kelompokCount?: number } | null>(null);
+  const [editTarget, setEditTarget] = useState<{ kind: "desa" | "kelompok"; id: string; nama: string; desaId?: string } | null>(null);
+
+  async function doUpdateWilayah(target: { kind: "desa" | "kelompok"; id: string; nama: string; desaId?: string }) {
+    const cleanNama = target.nama.trim();
+    if (!cleanNama) throw new Error("Nama wilayah wajib diisi");
+    if (target.kind === "desa") {
+      await apiFetch("/api/admin/desa", {
+        method: "PUT",
+        body: JSON.stringify({ id: Number(target.id), nama: cleanNama }),
+      });
+    } else {
+      await apiFetch("/api/admin/kelompok", {
+        method: "PUT",
+        body: JSON.stringify({ id: Number(target.id), nama: cleanNama, desaId: Number(target.desaId) }),
+      });
+    }
+    setEditTarget(null);
+    await loadWilayah();
+  }
 
   async function doDelete(target: { kind: "desa" | "kelompok"; id: string }) {
     if (target.kind === "desa") {
@@ -6223,6 +6712,9 @@ function WilayahPage({ role }: { role: AdminRole }) {
                   {canManageWilayah && <button className="btn btn-ghost row-icon-btn" aria-label="Tambah kelompok" title="Tambah kelompok" onClick={() => setShowAddKelompok(desa.id)}>
                     <span aria-hidden="true" style={{ fontSize: 20, fontWeight: 700, lineHeight: 1 }}>+</span>
                   </button>}
+                  {role === "admin_daerah" && <button className="btn btn-ghost row-icon-btn" aria-label="Edit desa" title="Edit nama desa" onClick={() => setEditTarget({ kind: "desa", id: desa.id, nama: desa.nama })}>
+                    <IcoEdit size={15} />
+                  </button>}
                     {canManageWilayah && <button className="btn btn-danger row-icon-btn" aria-label="Hapus desa" title="Hapus desa — harus kosong" onClick={() => setDeleteTarget({ kind: "desa", id: desa.id, nama: desa.nama, kelompokCount: allForDesa.length })}>
                     <IcoTrash size={16} />
                   </button>}
@@ -6249,6 +6741,9 @@ function WilayahPage({ role }: { role: AdminRole }) {
                             <span className="pill pill-slate">{anggotaKelompok(kel.nama)} anggota</span>
                           </div>
                           <div className="wilayah-kelompok-actions">
+                            {role === "admin_daerah" && <button className="btn btn-ghost row-icon-btn" aria-label="Edit kelompok" title="Edit kelompok" onClick={() => setEditTarget({ kind: "kelompok", id: kel.id, nama: kel.nama, desaId: kel.desaId })}>
+                              <IcoEdit size={15} />
+                            </button>}
                             {canManageWilayah && <button className="btn btn-danger row-icon-btn" aria-label="Hapus kelompok" title="Hapus kelompok — harus kosong" onClick={() => setDeleteTarget({ kind: "kelompok", id: kel.id, nama: kel.nama })}>
                               <IcoTrash size={15} />
                             </button>}
@@ -6305,7 +6800,71 @@ function WilayahPage({ role }: { role: AdminRole }) {
           onConfirm={() => doDelete(deleteTarget)}
         />
       )}
+
+      {editTarget && (
+        <EditWilayahModal
+          target={editTarget}
+          desas={desas}
+          onClose={() => setEditTarget(null)}
+          onSave={doUpdateWilayah}
+        />
+      )}
     </div>
+  );
+}
+
+function EditWilayahModal({
+  target,
+  desas,
+  onClose,
+  onSave,
+}: {
+  target: { kind: "desa" | "kelompok"; id: string; nama: string; desaId?: string };
+  desas: DesaWilayah[];
+  onClose: () => void;
+  onSave: (updated: { kind: "desa" | "kelompok"; id: string; nama: string; desaId?: string }) => Promise<void>;
+}) {
+  const [nama, setNama] = useState(target.nama);
+  const [desaId, setDesaId] = useState(target.desaId ?? desas[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!nama.trim()) { setErr("Nama wajib diisi"); return; }
+    setBusy(true);
+    setErr(null);
+    try {
+      await onSave({ ...target, nama: nama.trim(), desaId: target.kind === "kelompok" ? desaId : undefined });
+    } catch (ex: unknown) {
+      setErr(ex instanceof Error ? ex.message : "Gagal menyimpan perubahan");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AdminModal title={target.kind === "desa" ? "Edit Desa" : "Edit Kelompok"} onClose={onClose}>
+      <form onSubmit={submit} style={{ display: "grid", gap: 12 }}>
+        <div className="field">
+          <label>{target.kind === "desa" ? "Nama Desa" : "Nama Kelompok"}</label>
+          <input value={nama} onChange={(e) => setNama(e.target.value)} required autoFocus />
+        </div>
+        {target.kind === "kelompok" && (
+          <div className="field">
+            <label>Desa Induk</label>
+            <select value={desaId} onChange={(e) => setDesaId(e.target.value)} required>
+              {desas.map((d) => <option key={d.id} value={d.id}>{d.nama}</option>)}
+            </select>
+          </div>
+        )}
+        {err && <div className="error">{err}</div>}
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Batal</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Menyimpan..." : "Simpan"}</button>
+        </div>
+      </form>
+    </AdminModal>
   );
 }
 
@@ -6475,7 +7034,7 @@ import MemberProfilePage from "./features/member/MemberProfilePage";
 import MemberStatPage from "./features/member/MemberStatPage";
 import { type MemberIdentity, type MemberKehadiran, type MemberKegiatan } from "./features/member/types";
 
-function AdminLowonganPage({ role }: { role: Role }) {
+function AdminLowonganPage({ role }: { role: string }) {
   const [subTab, setSubTab] = useState<"loker" | "lapak">("loker");
   const panelMode = role === "admin_daerah" ? "admin" : "member";
   return (
@@ -6513,7 +7072,7 @@ function AdminLowonganPage({ role }: { role: Role }) {
   );
 }
 
-function AdminLapakPage({ role }: { role: Role }) {
+function AdminLapakPage({ role }: { role: string }) {
   const panelMode = role === "admin_daerah" ? "admin" : "member";
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -6708,12 +7267,14 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         me={fallbackMe}
         onExit={async () => { await logout(); navigate("/login", { replace: true }); }}
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
+        onFotoUpdated={(fotoUrl) => setMe((prev) => (prev ? { ...prev, foto: fotoUrl } : prev))}
       >
         {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} />}
         {memberPage === "komunitas" && features.komunitas && <MemberKomunitasPage me={fallbackMe} />}
         {memberPage === "pekerjaan" && (features.pekerjaan || features.lapak) && <MemberPekerjaanPage me={fallbackMe} />}
         {memberPage === "profil" && <MemberProfilePage me={fallbackMe} stat={fallbackStat} kegiatan={effectiveKegiatan} onUpdate={handleProfileUpdate} onLogout={async () => { await logout(); navigate("/login", { replace: true }); }} />}
         {memberPage === "statistik" && <MemberStatPage me={fallbackMe} stat={fallbackStat} />}
+        {memberPage === "tickets" && <TicketsPage isAdmin={false} />}
       </MemberShell>
     );
   }
@@ -6729,12 +7290,14 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         me={fallbackMe}
         onExit={async () => { await logout(); navigate("/login", { replace: true }); }}
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
+        onFotoUpdated={(fotoUrl) => setMe((prev) => (prev ? { ...prev, foto: fotoUrl } : prev))}
       >
         {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} />}
         {memberPage === "komunitas" && features.komunitas && <MemberKomunitasPage me={fallbackMe} />}
         {memberPage === "pekerjaan" && (features.pekerjaan || features.lapak) && <MemberPekerjaanPage me={fallbackMe} />}
         {memberPage === "profil" && <MemberProfilePage me={fallbackMe} stat={fallbackStat} kegiatan={effectiveKegiatan} onUpdate={handleProfileUpdate} onLogout={async () => { await logout(); navigate("/login", { replace: true }); }} />}
         {memberPage === "statistik" && <MemberStatPage me={fallbackMe} stat={fallbackStat} />}
+        {memberPage === "tickets" && <TicketsPage isAdmin={false} />}
       </MemberShell>
     );
   }
@@ -6755,6 +7318,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         {effectivePage === "pengaturan" && role === "admin_daerah" && <AdminFeatureSettingsPage />}
         {effectivePage === "qr" && <QrWilayahPage role={role} />}
         {effectivePage === "cms" && <CmsPage role={role} />}
+        {effectivePage === "tickets" && <TicketsPage isAdmin={true} />}
         {effectivePage === "statistik" && <AdminStatistikPage role={role} />}
       </AdminShell>
     </>

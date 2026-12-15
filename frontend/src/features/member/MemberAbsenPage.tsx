@@ -56,7 +56,25 @@ export default function MemberAbsenPage({ me: _me }: { me: MemberIdentity }) {
     ambilGps();
   }, []);
 
-  useEffect(() => () => void stopScan(), []);
+  useEffect(() => {
+    const handleLeave = () => {
+      void stopScan();
+    };
+    const handleVisibility = () => {
+      if (document.hidden) void stopScan();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("pagehide", handleLeave);
+    window.addEventListener("beforeunload", handleLeave);
+    window.addEventListener("blur", handleLeave);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("pagehide", handleLeave);
+      window.removeEventListener("beforeunload", handleLeave);
+      window.removeEventListener("blur", handleLeave);
+      void stopScan();
+    };
+  }, []);
 
   async function startScan() {
     if (scannerRef.current) return;
@@ -75,13 +93,23 @@ export default function MemberAbsenPage({ me: _me }: { me: MemberIdentity }) {
 
   async function stopScan() {
     const s = scannerRef.current;
-    if (!s) return;
-    try {
-      await s.stop();
-      s.clear();
-    } catch {
-    }
     scannerRef.current = null;
+    if (s) {
+      try {
+        await s.stop();
+        s.clear();
+      } catch {
+      }
+    }
+    // Fallback: pastikan semua MediaStream track di video scanner benar-benar berhenti
+    try {
+      const videos = document.querySelectorAll<HTMLVideoElement>("#qr-reader video");
+      videos.forEach((v) => {
+        const stream = v.srcObject as MediaStream | null;
+        stream?.getTracks().forEach((t) => t.stop());
+        v.srcObject = null;
+      });
+    } catch {}
     setScanning(false);
   }
 

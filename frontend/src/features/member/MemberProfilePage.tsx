@@ -10,6 +10,10 @@ import { MemberAvatar } from "./avatars";
 import MemberTrophyCase from "./MemberTrophyCase";
 import AvatarPicker from "./AvatarPicker";
 import MemberIdCardModal from "./MemberIdCardModal";
+import ChangePasswordCard from "../../components/ChangePasswordCard";
+import NotificationToggle from "../../components/NotificationToggle";
+import DapukanPicker from "../../components/DapukanPicker";
+import { parseJsonStringArray } from "../../../../shared/dapukan";
 import { defaultAvatarFor } from "./avatarCatalog";
 import { PEKERJAAN_GROUPS } from "../../../../shared/pekerjaan";
 
@@ -28,6 +32,29 @@ export default function MemberProfilePage({ me, stat, kegiatan, onUpdate, onLogo
   const [ajukanOpen, setAjukanOpen] = useState(false);
   const [idCardOpen, setIdCardOpen] = useState(false);
   const [pendingReq, setPendingReq] = useState<{ section: string; status: string }[] | null>(null);
+  const [dapukanVal, setDapukanVal] = useState<string[]>(() => parseJsonStringArray((me as any).dapukan));
+  const [savingDapukan, setSavingDapukan] = useState(false);
+  const [dapukanMsg, setDapukanMsg] = useState<string | null>(null);
+  useEffect(() => {
+    setDapukanVal(parseJsonStringArray((me as any).dapukan));
+  }, [(me as any).dapukan]);
+
+  async function saveDapukan() {
+    setSavingDapukan(true);
+    setDapukanMsg(null);
+    try {
+      await apiFetch("/api/profile", {
+        method: "PUT",
+        body: JSON.stringify({ dapukan: dapukanVal }),
+      });
+      onUpdate?.({ ...me, ...({ dapukan: dapukanVal.length ? JSON.stringify(dapukanVal) : null } as any) });
+      setDapukanMsg("Dapukan berhasil disimpan.");
+    } catch (e: unknown) {
+      setDapukanMsg(e instanceof Error ? e.message : "Gagal menyimpan dapukan.");
+    } finally {
+      setSavingDapukan(false);
+    }
+  }
   const hobbySet = useMemo(() => parseHobi(me.hobi), [me.hobi]);
   const hobiDetail = useMemo(() => parseHobiDetail(me.hobiDetail), [me.hobiDetail]);
 
@@ -273,6 +300,25 @@ export default function MemberProfilePage({ me, stat, kegiatan, onUpdate, onLogo
       </div>
 
       <MemberTrophyCase achievements={achievements} />
+
+      <div className="card" style={{ marginTop: 14, display: "grid", gap: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 14 }}>Dapukan / Amanah</div>
+            <div className="muted" style={{ fontSize: 12 }}>Pilih peran atau amanah yang sedang diemban</div>
+          </div>
+          <button type="button" className="btn btn-primary btn-sm" onClick={saveDapukan} disabled={savingDapukan}>
+            {savingDapukan ? "Menyimpan..." : "Simpan"}
+          </button>
+        </div>
+        <DapukanPicker value={dapukanVal} onChange={setDapukanVal} compact />
+        {dapukanMsg && <div style={{ fontSize: 12, color: dapukanMsg.includes("berhasil") ? "#059669" : "#b91c1c" }}>{dapukanMsg}</div>}
+      </div>
+
+      <div style={{ marginTop: 14, display: "grid", gap: 14 }}>
+        <NotificationToggle role="generus" compact />
+        <ChangePasswordCard compact />
+      </div>
 
       {avatarOpen && (
         <AvatarPicker
