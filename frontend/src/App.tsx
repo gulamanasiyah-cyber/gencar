@@ -60,12 +60,15 @@ import {
   LifeBuoy as IcoLifeBuoy,
   KeyRound as IcoKey,
   MoreHorizontal as IcoMore,
+  BellRing as IcoBellRing,
 } from "lucide-react";
 import MapPickerModal from "./components/MapPickerModal";
 import Kalender from "./components/Kalender";
 import KegiatanFotoGallery from "./components/KegiatanFotoGallery";
 import DapukanPicker from "./components/DapukanPicker";
+import { PopupAnnouncementModal } from "./components/PopupAnnouncementModal";
 import TicketsPage from "./features/tickets/TicketsPage";
+import AdminPopupsPage from "./features/admin/AdminPopupsPage";
 import { parseJsonStringArray } from "../../shared/dapukan";
 import AdminModal from "./components/admin/Modal";
 import KpiCard from "./components/admin/KpiCard";
@@ -953,6 +956,7 @@ function AdminShell({
     { key: "kegiatan", label: "Kegiatan", icon: <IcoCalendar /> },
     { key: "pengajuan", label: "Pengajuan", icon: <IcoFileCheck />, badge: pendingCount },
     { key: "pengumuman", label: "Pengumuman", icon: <IcoMegaphone /> },
+    ...(role === "admin_daerah" ? [{ key: "popups", label: "Modal Popup", icon: <IcoBellRing /> }] : []),
     ...(features.komunitas ? [{ key: "komunitas", label: "Komunitas", icon: <IcoMessagesSquare /> }] : []),
     ...(features.pekerjaan ? [{ key: "loker", label: "Loker", icon: <IcoBriefcase />, badge: role === "admin_daerah" ? lokerReviewCount : 0 }] : []),
     ...(features.lapak ? [{ key: "lapak", label: "Lapak Warga", icon: <IcoStore /> }] : []),
@@ -974,6 +978,7 @@ function AdminShell({
 
   const mobileMoreItems = [
     { key: "pengumuman", label: "Pengumuman", desc: "Info resmi & polling", icon: <IcoMegaphone size={20} /> },
+    ...(role === "admin_daerah" ? [{ key: "popups", label: "Modal Popup", desc: "Popup admin & member", icon: <IcoBellRing size={20} /> }] : []),
     ...(features.komunitas ? [{ key: "komunitas", label: "Komunitas", desc: "Grup WA & ajak bareng", icon: <IcoMessagesSquare size={20} /> }] : []),
     ...(features.pekerjaan ? [{ key: "loker", label: "Loker", desc: "Lowongan kerja & moderasi", icon: <IcoBriefcase size={20} /> }] : []),
     ...(features.lapak ? [{ key: "lapak", label: "Lapak Warga", desc: "Usaha & jasa warga", icon: <IcoStore size={20} /> }] : []),
@@ -985,7 +990,7 @@ function AdminShell({
     { key: "statistik", label: "Statistik", desc: "Data & grafik muda-mudi", icon: <IcoBarChart size={20} /> },
   ];
 
-  const moreNavKeys = ["pengumuman", "komunitas", "loker", "lapak", "users", "wilayah", "pengaturan", "qr", "tickets", "statistik"];
+  const moreNavKeys = ["pengumuman", "popups", "komunitas", "loker", "lapak", "users", "wilayah", "pengaturan", "qr", "tickets", "statistik"];
   const isMoreActive = moreNavKeys.includes(page);
 
   return (
@@ -1088,6 +1093,8 @@ function AdminShell({
 
       {/* Main Content Area */}
       <main className="admin-main">{children}</main>
+
+      <PopupAnnouncementModal audience="admin" />
 
       {/* Bottom Tab Bar khusus Mobile (5 Tab Pas & Intuitif) */}
       <nav id="tour-admin-mobile-nav" className="admin-mobile-bottom-nav" aria-label="Mobile admin navigation">
@@ -7310,6 +7317,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         {effectivePage === "kegiatan" && <KegiatanAdmin role={role} />}
         {effectivePage === "pengajuan" && <ProfileRequestsPage />}
         {effectivePage === "pengumuman" && <AdminPengumumanPage role={role} />}
+        {effectivePage === "popups" && role === "admin_daerah" && <AdminPopupsPage />}
         {effectivePage === "komunitas" && features.komunitas && <AdminKomunitasPage role={role} />}
         {effectivePage === "loker" && features.pekerjaan && <AdminLowonganPage role={role} />}
         {effectivePage === "lapak" && features.lapak && <AdminLapakPage role={role} />}

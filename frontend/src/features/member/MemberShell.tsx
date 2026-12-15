@@ -6,6 +6,7 @@ import { useFeatureFlags } from "../../lib/featureFlags";
 import { useAuth } from "../../lib/auth";
 import { apiFetch } from "../../lib/api";
 import { ProfilePhotoPicker } from "../../components/ProfilePhotoPicker";
+import { PopupAnnouncementModal } from "../../components/PopupAnnouncementModal";
 
 export type MemberPageKey = "beranda" | "komunitas" | "pekerjaan" | "profil" | "statistik" | "tickets";
 
@@ -181,6 +182,8 @@ export default function MemberShell({
       </nav>
 
       <main className="member-main">{children}</main>
+
+      <PopupAnnouncementModal audience="member" paused={needsMandatoryFoto} />
 
       {needsMandatoryFoto && (
         <div

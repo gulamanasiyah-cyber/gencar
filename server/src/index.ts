@@ -24,6 +24,7 @@ import komunitasRoutes from "./routes/komunitas";
 import kegiatanFotoRoutes from "./routes/kegiatanFoto";
 import ticketsRoutes from "./routes/tickets";
 import fcmRoutes from "./routes/fcm";
+import popupsRoutes from "./routes/popups";
 import { uaBlock, rateLimitAuth, bodyLimit, hideDbErrors } from "./middleware/security";
 import { requireCsrf } from "./middleware/csrf";
 
@@ -96,6 +97,7 @@ app.route("/api/lapak", lapakRoutes);
 app.route("/api/komunitas", komunitasRoutes);
 app.route("/api/tickets", ticketsRoutes);
 app.route("/api/fcm", fcmRoutes);
+app.route("/api/popups", popupsRoutes);
 // misc hosts /api/scanner, /api/sholat, /api/upload, /api/download, /api/images, /api/dashboard/stats, /api/settings, /api/profile, /api/webhook
 app.route("/api", miscRoutes);
 

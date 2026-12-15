@@ -1,0 +1,26 @@
+[
+  {
+    "id": "release-2026-12-admin-v2",
+    "targetAudience": "admin",
+    "title": "Pembaruan Fitur Portal Admin GENCAR v2",
+    "content": "Beberapa pembaruan terbaru sudah aktif di Portal Admin:\n\n• Reset Password Terkontrol: Reset password akun sesuai kewenangan wilayah (Daerah / Desa / Kelompok) langsung lewat ikon kunci.\n• Target Kegiatan Lebih Rinci: Filter Jenjang (Generus / USMAN) & Pendidikan (SMP, SMA, Kuliah, Sarjana) kini terpisah, serta pilihan Desa/Kelompok/Anggota otomatis menyesuaikan role admin.\n• Bukti Foto Izin: Ajuan izin dari member kini wajib menyertakan foto bukti dan dapat dilihat langsung di detail absensi.\n• Tampilan Mobile & Dapukan Baru: Tombol aksi kartu anggota di HP diringkas dalam menu titik tiga (⋯) dan input Dapukan mendukung tambah baris dinamis.\n• Tiket & Laporan + Modal Popup: Pantau laporan bug/fitur dari pengguna serta kelola pengumuman popup terpisah untuk Admin & Member.",
+    "imageUrl": null,
+    "ctaLabel": null,
+    "ctaUrl": null,
+    "isActive": true,
+    "startAt": null,
+    "endAt": null
+  },
+  {
+    "id": "release-2026-12-member-v2",
+    "targetAudience": "member",
+    "title": "Yang Baru di Aplikasi GENCAR v2!",
+    "content": "Halo! Ada beberapa pembaruan baru untuk memudahkan aktivitasmu di GENCAR:\n\n• Upload Bukti Foto Izin: Saat mengajukan izin kegiatan, kini kamu perlu melampirkan foto bukti izin langsung dari Beranda.\n• Lengkapi Foto Profil: Pastikan foto profil sudah terpasang agar identitasmu terverifikasi saat absensi & kegiatan.\n• Menu Tiket & Masukan: Menemukan kendala atau punya ide fitur? Kirim laporan langsung melalui menu Tiket.\n• Ganti Password Mandiri: Perbarui kata sandi akunmu kapan saja dari halaman Profil.",
+    "imageUrl": null,
+    "ctaLabel": null,
+    "ctaUrl": null,
+    "isActive": true,
+    "startAt": null,
+    "endAt": null
+  }
+]

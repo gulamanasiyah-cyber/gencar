@@ -707,3 +707,37 @@ export const ajakBarengPeserta = sqliteTable("ajak_bareng_peserta", {
 
 export type KomunitasGrup = typeof komunitasGrup.$inferSelect;
 export type AjakBareng = typeof ajakBareng.$inferSelect;
+
+// ── Modal Popups (terpisah Admin vs Member + tracking per user) ──
+export const modalPopups = sqliteTable("modal_popups", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  imageUrl: text("image_url"),
+  ctaLabel: text("cta_label"),
+  ctaUrl: text("cta_url"),
+  targetAudience: text("target_audience", { enum: ["admin", "member"] }).notNull(),
+  isActive: integer("is_active").default(1).notNull(),
+  startAt: text("start_at"),
+  endAt: text("end_at"),
+  createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: text("created_at").default(sql`(datetime('now'))`),
+  updatedAt: text("updated_at").default(sql`(datetime('now'))`),
+}, (table) => ({
+  audienceActiveIdx: index("modal_popups_audience_active_idx").on(table.targetAudience, table.isActive, table.createdAt),
+}));
+
+export const modalPopupViews = sqliteTable("modal_popup_views", {
+  id: text("id").primaryKey(),
+  popupId: text("popup_id").notNull().references(() => modalPopups.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  viewedAt: text("viewed_at").default(sql`(datetime('now'))`).notNull(),
+}, (table) => ({
+  popupUserUniqueIdx: uniqueIndex("modal_popup_views_unique_idx").on(table.popupId, table.userId),
+  popupIdIdx: index("modal_popup_views_popup_idx").on(table.popupId),
+  userIdIdx: index("modal_popup_views_user_idx").on(table.userId),
+}));
+
+export type ModalPopup = typeof modalPopups.$inferSelect;
+export type NewModalPopup = typeof modalPopups.$inferInsert;
+export type ModalPopupView = typeof modalPopupViews.$inferSelect;
