@@ -7263,6 +7263,10 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
     }
   };
 
+  const memberNeedsFoto =
+    user?.role === "generus" &&
+    (Boolean(me?.id) ? !String(me?.foto ?? "").trim() : user?.hasFoto === false);
+
   if (initialMode === "member") {
     const fallbackMe: MemberIdentity = me ?? { id: "", nama: "Memuat…", desa: "", kelompok: "", pendidikan: "", pekerjaan: null, noTelp: "", kategoriMudaMudi: "pribumi", asalDaerah: null, domisiliAnak: "", domisiliOrtu: null, isOrtuSama: true, status: "aktif" };
     const fallbackStat: MemberKehadiran = stat ?? { total: 0, hadir: 0, izin: 0, alpha: 0, hadirRate: 0, tren: [] };
@@ -7276,7 +7280,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
         onFotoUpdated={(fotoUrl) => setMe((prev) => (prev ? { ...prev, foto: fotoUrl } : prev))}
       >
-        {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} />}
+        {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} pauseTour={memberNeedsFoto} />}
         {memberPage === "komunitas" && features.komunitas && <MemberKomunitasPage me={fallbackMe} />}
         {memberPage === "pekerjaan" && (features.pekerjaan || features.lapak) && <MemberPekerjaanPage me={fallbackMe} />}
         {memberPage === "profil" && <MemberProfilePage me={fallbackMe} stat={fallbackStat} kegiatan={effectiveKegiatan} onUpdate={handleProfileUpdate} onLogout={async () => { await logout(); navigate("/login", { replace: true }); }} />}
@@ -7299,7 +7303,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
         onFotoUpdated={(fotoUrl) => setMe((prev) => (prev ? { ...prev, foto: fotoUrl } : prev))}
       >
-        {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} />}
+        {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} pauseTour={memberNeedsFoto} />}
         {memberPage === "komunitas" && features.komunitas && <MemberKomunitasPage me={fallbackMe} />}
         {memberPage === "pekerjaan" && (features.pekerjaan || features.lapak) && <MemberPekerjaanPage me={fallbackMe} />}
         {memberPage === "profil" && <MemberProfilePage me={fallbackMe} stat={fallbackStat} kegiatan={effectiveKegiatan} onUpdate={handleProfileUpdate} onLogout={async () => { await logout(); navigate("/login", { replace: true }); }} />}

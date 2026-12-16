@@ -35,6 +35,19 @@ type Env = { DB: D1Database; JWT_SECRET: string; APP_ENCRYPTION_KEY?: string; [k
 
 const auth = new Hono<{ Bindings: Env }>();
 
+async function resolveGenerusFoto(db: ReturnType<typeof getDb>, user: any): Promise<{ foto: string | null; hasFoto: boolean }> {
+  if (user?.role !== "generus" || !user?.generusId) {
+    return { foto: null, hasFoto: true };
+  }
+  try {
+    const g: any = await db.query.generus.findFirst({ where: and(eq(generus.id, user.generusId), isNull(generus.deletedAt)) });
+    const foto = g?.foto && String(g.foto).trim().length > 0 ? String(g.foto).trim() : null;
+    return { foto, hasFoto: Boolean(foto) };
+  } catch {
+    return { foto: null, hasFoto: true };
+  }
+}
+
 async function checkLoginApprovalBlock(user: any, env: Env): Promise<string | null> {
   if (!user) return "Akun tidak ditemukan.";
   if (user.deletedAt) {
@@ -81,7 +94,8 @@ auth.post("/login", async (c) => {
   if (approvalBlock) return c.json({ error: approvalBlock, pendingApproval: user.approvalStatus === "pending" }, 403);
   const bearer = await setSessionCookie(c, { userId: user.id, email: user.email, name: user.name, role: user.role, desaId: user.desaId, kelompokId: user.kelompokId, generusId: user.generusId } as any, c.env);
   setCsrfCookie(c);
-  return c.json({ success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role, desaId: user.desaId, kelompokId: user.kelompokId }, token: bearer });
+  const { foto, hasFoto } = await resolveGenerusFoto(db, user);
+  return c.json({ success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role, desaId: user.desaId, kelompokId: user.kelompokId, generusId: user.generusId, foto, hasFoto }, token: bearer });
 });
 
 auth.post("/google", async (c) => {
@@ -137,10 +151,11 @@ auth.post("/google", async (c) => {
     generusId: user.generusId,
   } as any, c.env);
   setCsrfCookie(c);
+  const { foto, hasFoto } = await resolveGenerusFoto(db, user);
 
   return c.json({
     success: true,
-    user: { id: user.id, name: user.name, email: user.email, role: user.role, desaId: user.desaId, kelompokId: user.kelompokId },
+    user: { id: user.id, name: user.name, email: user.email, role: user.role, desaId: user.desaId, kelompokId: user.kelompokId, generusId: user.generusId, foto, hasFoto },
     token: bearer,
   });
 });

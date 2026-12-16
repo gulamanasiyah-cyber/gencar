@@ -64,7 +64,17 @@ function parseQrToken(raw: string): QrHit {
   return null;
 }
 
-export default function MemberHomePage({ me, kegiatanList = [], go }: { me: MemberIdentity; kegiatanList?: MemberKegiatan[]; go?: (k: any) => void }) {
+export default function MemberHomePage({
+  me,
+  kegiatanList = [],
+  go,
+  pauseTour = false,
+}: {
+  me: MemberIdentity;
+  kegiatanList?: MemberKegiatan[];
+  go?: (k: any) => void;
+  pauseTour?: boolean;
+}) {
   const { features } = useFeatureFlags();
   const sourceList = kegiatanList;
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -251,8 +261,12 @@ export default function MemberHomePage({ me, kegiatanList = [], go }: { me: Memb
 
   useEffect(() => {
     void loadRiwayat();
-    startMemberTour();
   }, []);
+
+  useEffect(() => {
+    if (pauseTour) return;
+    startMemberTour();
+  }, [pauseTour]);
 
   async function openHistoryModal() {
     setHistoryOpen(true);

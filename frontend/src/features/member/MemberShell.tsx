@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Users, User, BarChart3, LogOut, Home, HelpCircle, Briefcase, Store, Menu, X, Camera, LifeBuoy } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Users, User, BarChart3, LogOut, Home, HelpCircle, Briefcase, Store, Menu, X, Camera, LifeBuoy, Lock } from "lucide-react";
 import type { MemberIdentity } from "./types";
 import { startMemberTour } from "../../lib/tours/tourMember";
 import { useFeatureFlags } from "../../lib/featureFlags";
@@ -35,12 +35,35 @@ export default function MemberShell({
   const [fotoErr, setFotoErr] = useState<string | null>(null);
   const [fotoSaved, setFotoSaved] = useState(false);
 
+  const hasOwnFoto = Boolean(String(me.foto ?? "").trim());
   const needsMandatoryFoto =
     user?.role === "generus" &&
-    user?.hasFoto === false &&
-    Boolean(me.id) &&
-    !me.foto &&
-    !fotoSaved;
+    !fotoSaved &&
+    (Boolean(me.id) ? !hasOwnFoto : user?.hasFoto === false);
+
+  useEffect(() => {
+    setFotoSaved(false);
+    setMandatoryFoto("");
+    setFotoErr(null);
+  }, [user?.id, user?.userId]);
+
+  // Kunci scroll & blokir tombol Escape selama modal upload foto wajib terbuka
+  useEffect(() => {
+    if (!needsMandatoryFoto) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const blockEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", blockEscape, true);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", blockEscape, true);
+    };
+  }, [needsMandatoryFoto]);
 
   async function saveMandatoryFoto() {
     if (!mandatoryFoto) {
@@ -188,18 +211,30 @@ export default function MemberShell({
       {needsMandatoryFoto && (
         <div
           className="modal-backdrop"
-          style={{ zIndex: 1500, display: "grid", placeItems: "center", padding: 16 }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mandatory-foto-title"
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            zIndex: 2000,
+            display: "grid",
+            placeItems: "center",
+            padding: 16,
+            background: "rgba(15, 23, 42, 0.72)",
+            backdropFilter: "blur(6px)",
+          }}
         >
           <div
             className="modal"
-            style={{ maxWidth: 420, width: "100%", padding: 22, borderRadius: 20, display: "grid", gap: 14 }}
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 430, width: "100%", padding: 24, borderRadius: 20, display: "grid", gap: 16 }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
               <div
                 style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 12,
+                  width: 44,
+                  height: 44,
+                  borderRadius: 14,
                   background: "rgba(15, 118, 110, 0.12)",
                   color: "#0f766e",
                   display: "grid",
@@ -207,17 +242,36 @@ export default function MemberShell({
                   flexShrink: 0,
                 }}
               >
-                <Camera size={20} />
+                <Camera size={22} />
               </div>
               <div>
-                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>Lengkapi Foto Profil</h3>
-                <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
-                  Foto profil wajib diisi agar identitasmu terverifikasi saat absensi & kegiatan.
+                <h3 id="mandatory-foto-title" style={{ margin: 0, fontSize: 17, fontWeight: 900 }}>
+                  Wajib Upload Foto Profil
+                </h3>
+                <p className="muted" style={{ margin: "4px 0 0", fontSize: 12.5, lineHeight: 1.5 }}>
+                  Kamu belum mengatur foto profil sendiri. Unggah foto profilmu dulu agar identitas terverifikasi saat absensi dan kegiatan.
                 </p>
               </div>
             </div>
 
-            <ProfilePhotoPicker value={mandatoryFoto} onChange={setMandatoryFoto} />
+            <ProfilePhotoPicker value={mandatoryFoto} onChange={setMandatoryFoto} label="Foto Profil Sendiri *" />
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                fontSize: 11.5,
+                color: "#475569",
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+                borderRadius: 10,
+                padding: "8px 10px",
+              }}
+            >
+              <Lock size={13} style={{ flexShrink: 0, color: "#0f766e" }} />
+              <span>Halaman Muda-Mudi baru bisa diakses setelah kamu mengunggah dan menyimpan foto profil.</span>
+            </div>
 
             {fotoErr && (
               <div style={{ fontSize: 12, color: "#991b1b", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "8px 10px" }}>
@@ -230,9 +284,9 @@ export default function MemberShell({
               className="btn btn-primary"
               disabled={savingFoto || !mandatoryFoto}
               onClick={saveMandatoryFoto}
-              style={{ width: "100%", fontWeight: 800 }}
+              style={{ width: "100%", fontWeight: 800, padding: "11px 16px" }}
             >
-              {savingFoto ? "Menyimpan Foto..." : "Simpan Foto Profil"}
+              {savingFoto ? "Menyimpan Foto..." : "Simpan Foto & Lanjutkan"}
             </button>
           </div>
         </div>
