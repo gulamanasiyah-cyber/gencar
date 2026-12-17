@@ -61,6 +61,7 @@ import {
   KeyRound as IcoKey,
   MoreHorizontal as IcoMore,
   BellRing as IcoBellRing,
+  ScanLine as IcoScanLine,
 } from "lucide-react";
 import MapPickerModal from "./components/MapPickerModal";
 import Kalender from "./components/Kalender";
@@ -69,6 +70,7 @@ import DapukanPicker from "./components/DapukanPicker";
 import { PopupAnnouncementModal } from "./components/PopupAnnouncementModal";
 import TicketsPage from "./features/tickets/TicketsPage";
 import AdminPopupsPage from "./features/admin/AdminPopupsPage";
+import AdminAbsensiPage from "./features/admin/AdminAbsensiPage";
 import { parseJsonStringArray } from "../../shared/dapukan";
 import AdminModal from "./components/admin/Modal";
 import KpiCard from "./components/admin/KpiCard";
@@ -954,6 +956,7 @@ function AdminShell({
   const navItems: { key: string; label: string; icon: React.ReactNode; badge?: number }[] = [
     { key: "anggota", label: "Anggota", icon: <IcoUsers /> },
     { key: "kegiatan", label: "Kegiatan", icon: <IcoCalendar /> },
+    { key: "absensi", label: "Absensi", icon: <IcoScanLine /> },
     { key: "pengajuan", label: "Pengajuan", icon: <IcoFileCheck />, badge: pendingCount },
     { key: "pengumuman", label: "Pengumuman", icon: <IcoMegaphone /> },
     ...(role === "admin_daerah" ? [{ key: "popups", label: "Modal Popup", icon: <IcoBellRing /> }] : []),
@@ -977,6 +980,7 @@ function AdminShell({
   ];
 
   const mobileMoreItems = [
+    { key: "absensi", label: "Absensi", desc: "Scan QR & absen manual", icon: <IcoScanLine size={20} /> },
     { key: "pengumuman", label: "Pengumuman", desc: "Info resmi & polling", icon: <IcoMegaphone size={20} /> },
     ...(role === "admin_daerah" ? [{ key: "popups", label: "Modal Popup", desc: "Popup admin & member", icon: <IcoBellRing size={20} /> }] : []),
     ...(features.komunitas ? [{ key: "komunitas", label: "Komunitas", desc: "Grup WA & ajak bareng", icon: <IcoMessagesSquare size={20} /> }] : []),
@@ -990,7 +994,7 @@ function AdminShell({
     { key: "statistik", label: "Statistik", desc: "Data & grafik muda-mudi", icon: <IcoBarChart size={20} /> },
   ];
 
-  const moreNavKeys = ["pengumuman", "popups", "komunitas", "loker", "lapak", "users", "wilayah", "pengaturan", "qr", "tickets", "statistik"];
+  const moreNavKeys = ["absensi", "pengumuman", "popups", "komunitas", "loker", "lapak", "users", "wilayah", "pengaturan", "qr", "tickets", "statistik"];
   const isMoreActive = moreNavKeys.includes(page);
 
   return (
@@ -4284,7 +4288,7 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
   );
 }
 
-function AbsensiViewerModal({ kegiatan, onClose }: { kegiatan: Kegiatan; onClose: () => void }) {
+function AbsensiViewerModal({ kegiatan, onClose, onOpenScanner }: { kegiatan: Kegiatan; onClose: () => void; onOpenScanner?: () => void }) {
   const [rows, setRows] = useState<{ id: string; generusNama: string; generusNomorUnik?: string; generusKategori?: string; generusJenisKelamin?: string; keterangan: string; catatan?: string | null; buktiFoto?: string | null; timestamp: string; desaNama?: string; kelompokNama?: string }[]>([]);
   const [pesertaData, setPesertaData] = useState<{ total: number; hadir: number; izin: number; alpha: number; belum: number; peserta: { id: string; nama: string; desaNama: string | null; kelompokNama: string | null; status: string }[] } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -4319,12 +4323,26 @@ function AbsensiViewerModal({ kegiatan, onClose }: { kegiatan: Kegiatan; onClose
   return (
     <AdminModal title={`Absensi — ${kegiatan.judul}`} onClose={onClose} maxWidth={720}>
       <div style={{ display: "grid", gap: 12 }}>
-        {pesertaData && pesertaData.total > 0 && (
-          <div style={{ display: "flex", gap: 6, marginBottom: 4 }}>
-            <button type="button" className={`chip ${tab === "absensi" ? "active" : ""}`} onClick={() => setTab("absensi")}>Absensi ({rows.length})</button>
-            <button type="button" className={`chip ${tab === "peserta" ? "active" : ""}`} onClick={() => setTab("peserta")}>Peserta Wajib ({pesertaData.total})</button>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 6 }}>
+            {pesertaData && pesertaData.total > 0 && (
+              <>
+                <button type="button" className={`chip ${tab === "absensi" ? "active" : ""}`} onClick={() => setTab("absensi")}>Absensi ({rows.length})</button>
+                <button type="button" className={`chip ${tab === "peserta" ? "active" : ""}`} onClick={() => setTab("peserta")}>Peserta Wajib ({pesertaData.total})</button>
+              </>
+            )}
           </div>
-        )}
+          {onOpenScanner && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={onOpenScanner}
+              style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              <IcoScanLine size={14} /> Scan QR / Absen Manual
+            </button>
+          )}
+        </div>
         {tab === "absensi" && (
           <>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -4718,7 +4736,7 @@ function KegiatanCalendarModal({ list, onClose }: { list: Kegiatan[]; onClose: (
   );
 }
 
-function KegiatanAdmin({ role }: { role: AdminRole }) {
+function KegiatanAdmin({ role, onOpenAbsensi }: { role: AdminRole; onOpenAbsensi?: (kegiatanId: string) => void }) {
   const { user } = useAuth();
   const [, setUserWilayahNama] = useState(role === "admin_kelompok" ? "" : role === "admin_desa" ? "" : "Cengkareng");
   const [dateFrom, setDateFrom] = useState("");
@@ -5691,7 +5709,19 @@ function KegiatanAdmin({ role }: { role: AdminRole }) {
       )}
 
       {absensiKegiatan && (
-        <AbsensiViewerModal kegiatan={absensiKegiatan} onClose={() => setAbsensiKegiatan(null)} />
+        <AbsensiViewerModal
+          kegiatan={absensiKegiatan}
+          onClose={() => setAbsensiKegiatan(null)}
+          onOpenScanner={
+            onOpenAbsensi
+              ? () => {
+                  const id = absensiKegiatan.id;
+                  setAbsensiKegiatan(null);
+                  onOpenAbsensi(id);
+                }
+              : undefined
+          }
+        />
       )}
 
       {statistikKegiatan && (
@@ -7135,6 +7165,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
   const [_mode, _setMode] = useState<"admin" | "member">(initialMode ?? "member");
   void _mode; void _setMode;
   const [page, setPage] = useState("anggota");
+  const [absensiTargetKegiatanId, setAbsensiTargetKegiatanId] = useState<string | null>(null);
   const [memberPage, setMemberPage] = useState<MemberPageKey>("beranda");
   const [me, setMe] = useState<MemberIdentity | null>(null);
   const [stat, setStat] = useState<MemberKehadiran | null>(null);
@@ -7318,7 +7349,16 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
     <>
       <AdminShell page={effectivePage} setPage={setPage} role={role}>
         {effectivePage === "anggota" && <AnggotaPage role={role} />}
-        {effectivePage === "kegiatan" && <KegiatanAdmin role={role} />}
+        {effectivePage === "kegiatan" && (
+          <KegiatanAdmin
+            role={role}
+            onOpenAbsensi={(kegId) => {
+              setAbsensiTargetKegiatanId(kegId);
+              setPage("absensi");
+            }}
+          />
+        )}
+        {effectivePage === "absensi" && <AdminAbsensiPage role={role} initialKegiatanId={absensiTargetKegiatanId} />}
         {effectivePage === "pengajuan" && <ProfileRequestsPage />}
         {effectivePage === "pengumuman" && <AdminPengumumanPage role={role} />}
         {effectivePage === "popups" && role === "admin_daerah" && <AdminPopupsPage />}

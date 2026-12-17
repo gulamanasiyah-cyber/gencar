@@ -276,49 +276,154 @@ r.get("/", async (c) => {
   return c.json(data, 200, { "Cache-Control": "no-store" } as any);
 });
 
-// search generus for QR - matches original absensi/search
+// search generus for QR / manual attendance
 r.get("/search", async (c) => {
   const session = c.get("user" as any) as any;
+  if (!["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role)) {
+    return c.json({ error: "Tidak diizinkan" }, 403);
+  }
   const q = (c.req.query("q") || "").trim();
   if (!q) return c.json([]);
-  const conditions: any[] = [or(like(generus.nama, `%${q}%`), like(generus.nomorUnik, `%${q}%`))];
+  const conditions: any[] = [
+    isNull(generus.deletedAt),
+    or(like(generus.nama, `%${q}%`), like(generus.nomorUnik, `%${q}%`)),
+  ];
   if (session.role === "admin_desa" && session.desaId) conditions.push(eq(generus.desaId, session.desaId));
   else if (session.role === "admin_kelompok" && session.kelompokId) conditions.push(eq(generus.kelompokId, session.kelompokId));
   const db = getDb(c.env);
-  const data = await db.select().from(generus).where(and(...conditions)).limit(10);
+  const data = await db
+    .select({
+      id: generus.id,
+      nama: generus.nama,
+      nomorUnik: generus.nomorUnik,
+      jenisKelamin: generus.jenisKelamin,
+      kategori: generus.kategori,
+      desaId: generus.desaId,
+      desaNama: desa.nama,
+      kelompokId: generus.kelompokId,
+      kelompokNama: kelompok.nama,
+    })
+    .from(generus)
+    .leftJoin(desa, eq(generus.desaId, desa.id))
+    .leftJoin(kelompok, eq(generus.kelompokId, kelompok.id))
+    .where(and(...conditions))
+    .limit(20);
   return c.json(data);
 });
 
 r.post("/", async (c) => {
   const session = c.get("user" as any) as any;
+  if (!["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role)) {
+    return c.json({ error: "Hanya admin yang dapat mencatat absensi" }, 403);
+  }
   const body: any = await c.req.json().catch(() => ({}));
-  const { kegiatanId, generusId: rawGenerusId, keterangan, lat, lng, accuracy, qrWilayahLevel } = body;
+  const { kegiatanId, generusId: rawGenerusIdInput, keterangan, catatan, allowUpdate, lat, lng, accuracy, qrWilayahLevel } = body;
+  const rawGenerusId = String(rawGenerusIdInput || "").trim();
   if (!kegiatanId || !rawGenerusId) return c.json({ error: "kegiatanId dan generusId diperlukan" }, 400);
+  if (rawGenerusId.startsWith("gencar-absen|")) {
+    return c.json({ error: "Ini adalah QR Wilayah, bukan QR Kartu Anggota. Scan QR pada Kartu Anggota Muda Mudi." }, 400);
+  }
+  const cleanKeterangan: "hadir" | "izin" | "alpha" =
+    keterangan === "izin" || keterangan === "alpha" ? keterangan : "hadir";
+  const cleanCatatan = typeof catatan === "string" && catatan.trim() ? catatan.trim() : null;
+
   const db = getDb(c.env);
-  const kegiatanExists: any = await db.query.kegiatan.findFirst({ where: eq(kegiatan.id, kegiatanId) });
+  const kegiatanExists: any = await db.query.kegiatan.findFirst({ where: and(eq(kegiatan.id, kegiatanId), isNull(kegiatan.deletedAt)) });
   if (!kegiatanExists) return c.json({ error: "Kegiatan tidak ditemukan" }, 404);
   if (session.role === "admin_desa" && kegiatanExists.desaId && kegiatanExists.desaId != session.desaId) return c.json({ error: "Tidak diizinkan" }, 403);
   if (session.role === "admin_kelompok") {
     if (kegiatanExists.desaId && kegiatanExists.desaId != session.desaId) return c.json({ error: "Tidak diizinkan" }, 403);
     if (kegiatanExists.kelompokId && kegiatanExists.kelompokId != session.kelompokId) return c.json({ error: "Tidak diizinkan" }, 403);
   }
-  let resolvedGenerus: any = await db.query.generus.findFirst({ where: eq(generus.id, rawGenerusId) });
-  if (!resolvedGenerus) resolvedGenerus = await db.query.generus.findFirst({ where: eq(generus.nomorUnik, rawGenerusId) });
-  if (!resolvedGenerus) return c.json({ error: "Generus tidak ditemukan" }, 404);
+  let resolvedGenerus: any = await db.query.generus.findFirst({ where: and(eq(generus.id, rawGenerusId), isNull(generus.deletedAt)) });
+  if (!resolvedGenerus) resolvedGenerus = await db.query.generus.findFirst({ where: and(eq(generus.nomorUnik, rawGenerusId), isNull(generus.deletedAt)) });
+  if (!resolvedGenerus) return c.json({ error: "Anggota tidak ditemukan. Pastikan QR atau nomor unik valid." }, 404);
   if (kegiatanExists.kelompokId && resolvedGenerus.kelompokId != kegiatanExists.kelompokId) {
     // Di luar scope pemilik — beri kesempatan lewat undangan approved (acara gabungan)
     const diundang = await isDiundang(db, kegiatanId, resolvedGenerus);
-    if (!diundang) return c.json({ error: "Generus bukan bagian dari kelompok ini" }, 403);
+    if (!diundang) return c.json({ error: `${resolvedGenerus.nama} bukan bagian dari kelompok kegiatan ini` }, 403);
   } else if (kegiatanExists.desaId && !kegiatanExists.kelompokId && resolvedGenerus.desaId != kegiatanExists.desaId) {
     const diundang = await isDiundang(db, kegiatanId, resolvedGenerus);
-    if (!diundang) return c.json({ error: "Generus bukan bagian dari desa ini" }, 403);
+    if (!diundang) return c.json({ error: `${resolvedGenerus.nama} bukan bagian dari desa kegiatan ini` }, 403);
   }
+
+  const [desaRow, kelompokRow] = await Promise.all([
+    resolvedGenerus.desaId ? db.query.desa.findFirst({ where: eq(desa.id, resolvedGenerus.desaId) }) : null,
+    resolvedGenerus.kelompokId ? db.query.kelompok.findFirst({ where: eq(kelompok.id, resolvedGenerus.kelompokId) }) : null,
+  ]);
+  const desaNama = (desaRow as any)?.nama ?? null;
+  const kelompokNama = (kelompokRow as any)?.nama ?? null;
+
   const resolvedGenerusId = resolvedGenerus.id;
   const existing: any = await db.query.absensi.findFirst({ where: and(eq(absensi.kegiatanId, kegiatanId), eq(absensi.generusId, resolvedGenerusId)) });
-  if (existing) return c.json({ error: "Sudah diabsen", existing }, 409);
+  const nowIso = new Date().toISOString();
+  if (existing) {
+    if (allowUpdate) {
+      await db
+        .update(absensi)
+        .set({
+          keterangan: cleanKeterangan,
+          catatan: cleanCatatan ?? existing.catatan ?? null,
+          timestamp: nowIso,
+        } as any)
+        .where(eq(absensi.id, existing.id));
+      return c.json({
+        success: true,
+        updated: true,
+        id: existing.id,
+        generusId: resolvedGenerusId,
+        generusNama: resolvedGenerus.nama,
+        generusNomorUnik: resolvedGenerus.nomorUnik ?? null,
+        desaNama,
+        kelompokNama,
+        keterangan: cleanKeterangan,
+        catatan: cleanCatatan ?? existing.catatan ?? null,
+        timestamp: nowIso,
+      });
+    }
+    return c.json(
+      {
+        error: `${resolvedGenerus.nama} sudah tercatat (${existing.keterangan})`,
+        existing,
+        existingKeterangan: existing.keterangan,
+        generusId: resolvedGenerusId,
+        generusNama: resolvedGenerus.nama,
+        generusNomorUnik: resolvedGenerus.nomorUnik ?? null,
+        desaNama,
+        kelompokNama,
+      },
+      409
+    );
+  }
+
   const id = crypto.randomUUID();
-  await db.insert(absensi).values({ id, kegiatanId, generusId: resolvedGenerusId, desaId: resolvedGenerus.desaId ?? null, kelompokId: resolvedGenerus.kelompokId ?? null, keterangan: keterangan || "hadir", timestamp: new Date().toISOString(), lat: lat ? Number(lat) : null, lng: lng ? Number(lng) : null, accuracy: accuracy ? Number(accuracy) : null, qrWilayahLevel: qrWilayahLevel || null } as any);
-  return c.json({ success: true, id, generusNama: resolvedGenerus.nama });
+  await db.insert(absensi).values({
+    id,
+    kegiatanId,
+    generusId: resolvedGenerusId,
+    desaId: resolvedGenerus.desaId ?? null,
+    kelompokId: resolvedGenerus.kelompokId ?? null,
+    keterangan: cleanKeterangan,
+    catatan: cleanCatatan,
+    timestamp: nowIso,
+    lat: lat ? Number(lat) : null,
+    lng: lng ? Number(lng) : null,
+    accuracy: accuracy ? Number(accuracy) : null,
+    qrWilayahLevel: qrWilayahLevel || null,
+  } as any);
+  return c.json({
+    success: true,
+    updated: false,
+    id,
+    generusId: resolvedGenerusId,
+    generusNama: resolvedGenerus.nama,
+    generusNomorUnik: resolvedGenerus.nomorUnik ?? null,
+    desaNama,
+    kelompokNama,
+    keterangan: cleanKeterangan,
+    catatan: cleanCatatan,
+    timestamp: nowIso,
+  });
 });
 
 // ── Auto-detect scan: evaluasi kegiatan eligible saat scan QR wilayah ──
