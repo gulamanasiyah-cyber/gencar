@@ -361,7 +361,7 @@ app.post("/api/auth/invite/register", async (c) => {
     token, nama, email, password, jenisKelamin, kategoriUsia, kategori, kategoriMudaMudi, asalDaerah,
     tempatLahir, tanggalLahir, noTelp, noTelpOrtu, namaOrtu, namaAyah, namaIbu, domisiliAnak, isOrtuSama, domisiliOrtu,
     alamat, pendidikan, kelas, namaSekolah, jurusan, semester, pekerjaan, jabatan, persetujuanBiodata,
-    hobi, hobiDetail, avatarId, foto, desaId: overrideDesaId, kelompokId: overrideKelompokId
+    hobi, hobiDetail, avatarId, foto, faceEmbedding, faceImageBase64, desaId: overrideDesaId, kelompokId: overrideKelompokId
   } = body;
 
   if (!token) return c.json({ error: "Token registrasi wajib" }, 400);
@@ -381,6 +381,20 @@ app.post("/api/auth/invite/register", async (c) => {
   if (!persetujuanBiodata) return c.json({ error: "Persetujuan penggunaan biodata wajib dicentang" }, 400);
   if (!password || String(password).length < 8) return c.json({ error: "Kata sandi minimal 8 karakter" }, 400);
   if (!email || !email.trim()) return c.json({ error: "Email Google / akun wajib diisi" }, 400);
+  if (!foto || !String(foto).trim()) {
+    return c.json({ error: "Foto profil wajah jelas wajib diunggah saat pendaftaran." }, 400);
+  }
+  const { parseEmbedding, verifyFaceQualityWithKenari } = await import("./services/faceVerification");
+  const parsedFaceEmbedding = parseEmbedding(faceEmbedding);
+  if (!parsedFaceEmbedding) {
+    return c.json({ error: "Verifikasi wajah pada foto profil belum selesai atau tidak valid. Unggah ulang foto wajah yang jelas." }, 400);
+  }
+  if (typeof faceImageBase64 === "string" && faceImageBase64.trim()) {
+    const quality = await verifyFaceQualityWithKenari(c.env as any, faceImageBase64);
+    if (!quality.ok) {
+      return c.json({ error: quality.reason || "Wajah pada foto profil tidak terlihat jelas.", code: "FACE_QUALITY_FAILED" }, 400);
+    }
+  }
 
   const cleanEmail = String(email).trim().toLowerCase();
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -476,6 +490,8 @@ app.post("/api/auth/invite/register", async (c) => {
     hobiDetail: hobiDetail || null,
     avatarId: avatarId || null,
     foto: foto || null,
+    faceEmbedding: JSON.stringify(parsedFaceEmbedding),
+    faceEnrolledAt: new Date().toISOString(),
     desaId: finalDesaId,
     kelompokId: finalKelompokId,
     isGenerus: 1,

@@ -213,9 +213,12 @@ export default function RegisterPage() {
     }
   }
 
+  const [faceData, setFaceData] = useState<{ embedding: number[]; imageBase64: string } | null>(null);
+
   // Validations per step
   const needAsal = form.kategoriMudaMudi === "perantauan" && !form.asalDaerah.trim();
   const canNext1 =
+    Boolean(form.foto && faceData) &&
     form.nama.trim().length >= 2 &&
     form.namaAyah.trim().length >= 2 &&
     form.namaIbu.trim().length >= 2 &&
@@ -243,6 +246,10 @@ export default function RegisterPage() {
 
   async function handleRegister() {
     if (saving) return;
+    if (!form.foto || !faceData) {
+      setSaveErr("Foto profil dengan verifikasi wajah wajib diunggah pada langkah 1.");
+      return;
+    }
     if (!form.nama.trim() || !form.namaAyah.trim() || !form.namaIbu.trim() || !form.tempatLahir.trim() || !form.tanggalLahir || !form.noTelp.trim()) {
       setSaveErr("Nama lengkap, nama ayah, nama ibu, tempat/tanggal lahir, dan no WA wajib diisi.");
       return;
@@ -277,6 +284,8 @@ export default function RegisterPage() {
         body: JSON.stringify({
           token,
           foto: form.foto || undefined,
+          faceEmbedding: faceData.embedding,
+          faceImageBase64: faceData.imageBase64,
           nama: form.nama.trim(),
           namaAyah: form.namaAyah.trim(),
           namaIbu: form.namaIbu.trim(),
@@ -660,7 +669,9 @@ export default function RegisterPage() {
                     value={form.foto}
                     onChange={(v) => setForm({ ...form, foto: v })}
                     inviteToken={token}
-                    label="Foto Profil"
+                    label="Foto Profil (Wajib Wajah Jelas) *"
+                    requireFaceEnrollment
+                    onFaceExtracted={setFaceData}
                   />
 
                   <div className="field">

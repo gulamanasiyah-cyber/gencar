@@ -5,9 +5,33 @@ import { FEATURE_FLAGS_SETTING_KEY, type FeatureFlags } from "../../../shared/fe
 import { getDb } from "../utils/db";
 import { getFeatureFlags } from "../utils/featureFlags";
 import { requireAuth, optionalAuth } from "../middleware/auth";
+import { parseEmbedding, verifyFaceQualityWithKenari } from "../services/faceVerification";
 
-type Env = { DB: D1Database; JWT_SECRET: string; APP_ENCRYPTION_KEY?: string; R2_BUCKET?: R2Bucket; [k: string]: unknown };
+type Env = { DB: D1Database; JWT_SECRET: string; APP_ENCRYPTION_KEY?: string; R2_BUCKET?: R2Bucket; LLM_API_BASE_URL?: string; LLM_API_KEY?: string; LLM_MODEL?: string; [k: string]: unknown };
 const r = new Hono<{ Bindings: Env }>();
+
+// Cek kualitas wajah via Kenari System One (jev-1-14) — mendukung user login maupun token registrasi
+r.post("/face/check-quality", optionalAuth(), async (c) => {
+  const session = c.get("user" as any) as any;
+  const body: any = await c.req.json().catch(() => ({}));
+  if (!session) {
+    const inviteToken = typeof body.inviteToken === "string" ? body.inviteToken.trim() : "";
+    if (!inviteToken) return c.json({ error: "Autentikasi diperlukan" }, 401);
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(inviteToken));
+    const hash = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    const invite: any = await (c.env.DB as any).prepare("SELECT status, expires_at FROM invites WHERE token_hash = ?").bind(hash).first();
+    if (!invite || invite.status === "revoked" || (invite.expires_at && new Date(invite.expires_at).getTime() < Date.now())) {
+      return c.json({ error: "Token registrasi tidak valid atau kadaluarsa" }, 401);
+    }
+  }
+  const imageBase64 = typeof body.imageBase64 === "string" ? body.imageBase64 : "";
+  if (!imageBase64) return c.json({ error: "imageBase64 diperlukan" }, 400);
+  const res = await verifyFaceQualityWithKenari(c.env as Record<string, unknown>, imageBase64);
+  if (!res.ok) {
+    return c.json({ ok: false, error: res.reason || "Wajah tidak terlihat jelas", wajahJelas: res.wajahJelas, bukanLayar: res.bukanLayar }, 400);
+  }
+  return c.json(res);
+});
 
 // scanner - POST validates QR token wilayah_qr or absensi scan
 r.post("/scanner", requireAuth(), async (c) => {
@@ -241,6 +265,10 @@ r.put("/settings/features", requireAuth(), async (c) => {
       typeof body.registrationApproval === "boolean"
         ? body.registrationApproval
         : current.registrationApproval,
+    selfiePresensi:
+      typeof body.selfiePresensi === "boolean"
+        ? body.selfiePresensi
+        : current.selfiePresensi,
   };
   const db = getDb(c.env);
   const existing: any = await db.query.settings.findFirst({ where: eq(settings.key, FEATURE_FLAGS_SETTING_KEY) });
@@ -637,6 +665,8 @@ r.get("/profile", requireAuth(), async (c) => {
         const k: any = await db.query.kelompok.findFirst({ where: eq(kelompok.id, gen.kelompokId) });
         gen.kelompokNama = k?.nama ?? "";
       }
+      gen.hasFaceEmbedding = Boolean(gen.faceEmbedding);
+      delete gen.faceEmbedding;
     }
   }
   return c.json({ user, generus: gen });
@@ -665,7 +695,33 @@ r.put("/profile", requireAuth(), async (c) => {
         gUpdate.dapukan = null;
       }
     }
-    if (body.foto !== undefined) gUpdate.foto = body.foto;
+    if (body.foto !== undefined) {
+      if (body.foto && typeof body.faceImageBase64 === "string" && body.faceImageBase64.trim()) {
+        const quality = await verifyFaceQualityWithKenari(c.env as Record<string, unknown>, body.faceImageBase64);
+        if (!quality.ok) {
+          return c.json({
+            error: quality.reason || "Wajah pada foto profil tidak terlihat jelas.",
+            code: "FACE_QUALITY_FAILED",
+            wajahJelas: quality.wajahJelas,
+            bukanLayar: quality.bukanLayar,
+          }, 400);
+        }
+      }
+      gUpdate.foto = body.foto;
+    }
+    if (body.faceEmbedding !== undefined) {
+      if (body.faceEmbedding === null) {
+        gUpdate.faceEmbedding = null;
+        gUpdate.faceEnrolledAt = null;
+      } else {
+        const parsedVec = parseEmbedding(body.faceEmbedding);
+        if (!parsedVec) {
+          return c.json({ error: "Format vektor wajah (faceEmbedding) tidak valid." }, 400);
+        }
+        gUpdate.faceEmbedding = JSON.stringify(parsedVec);
+        gUpdate.faceEnrolledAt = new Date().toISOString();
+      }
+    }
     if (body.avatarId !== undefined) gUpdate.avatarId = body.avatarId;
     if (body.avatarStyle !== undefined) gUpdate.avatarId = body.avatarStyle;
     // Jika upload custom foto, kosongkan avatarId

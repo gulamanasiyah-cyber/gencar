@@ -10,6 +10,7 @@ import { type MemberIdentity, type MemberKegiatan } from "./types";
 import { startMemberTour } from "../../lib/tours/tourMember";
 import { useFeatureFlags } from "../../lib/featureFlags";
 import MemberPengumumanSection from "./MemberPengumumanSection";
+import { SelfieVerifyModal, type SelfieVerifyPayload } from "../../components/SelfieVerifyModal";
 
 // Fix default marker icons for Vite bundling
 import iconRetinaUrl from "leaflet/dist/images/marker-icon-2x.png";
@@ -133,8 +134,22 @@ export default function MemberHomePage({
   const [conflictOpen, setConflictOpen] = useState(false);
   const [conflictList, setConflictList] = useState<ConflictKegiatan[]>([]);
   const [conflictAll, setConflictAll] = useState<ConflictKegiatan[]>([]);
+  const [conflictRequireSelfie, setConflictRequireSelfie] = useState(true);
   const [resolving, setResolving] = useState(false);
   const [resultModal, setResultModal] = useState<ScanResultModal | null>(null);
+  const [pendingSelfie, setPendingSelfie] = useState<{
+    mode: "scan" | "resolve";
+    qrToken?: string;
+    selectedKegiatanId?: string;
+    allEligibleKegiatanIds?: string[];
+    qrWilayahLevel?: string;
+    kegiatanJudul: string;
+    lat?: number;
+    lng?: number;
+    accuracy?: number;
+  } | null>(null);
+  const [selfieSubmitting, setSelfieSubmitting] = useState(false);
+  const [selfieError, setSelfieError] = useState<string | null>(null);
 
   function closeResultModal() {
     setResultModal(null);
@@ -451,7 +466,20 @@ export default function MemberHomePage({
       });
       const nowTime = new Date();
       const jam = `${String(nowTime.getHours()).padStart(2, "0")}:${String(nowTime.getMinutes()).padStart(2, "0")}`;
-      if (res?.status === "success" && res?.attendedKegiatan) {
+      if (res?.status === "selfie_required") {
+        await stopScan();
+        const firstK = (res.eligibleKegiatan?.[0] ?? null) as ConflictKegiatan | null;
+        setSelfieError(null);
+        setPendingSelfie({
+          mode: "scan",
+          qrToken: decoded,
+          qrWilayahLevel: res?.qrWilayahLevel ?? hit.level,
+          kegiatanJudul: firstK?.judul || "Kegiatan Aktif",
+          lat: curGps?.lat,
+          lng: curGps?.lng,
+          accuracy: curGps?.acc ?? undefined,
+        });
+      } else if (res?.status === "success" && res?.attendedKegiatan) {
         const k = res.attendedKegiatan as ConflictKegiatan;
         void loadRiwayat();
         setResultModal({
@@ -463,6 +491,7 @@ export default function MemberHomePage({
       } else if (res?.status === "multiple") {
         setConflictList((res.eligibleKegiatan ?? []) as ConflictKegiatan[]);
         setConflictAll((res.allConcurrentKegiatan ?? res.eligibleKegiatan ?? []) as ConflictKegiatan[]);
+        setConflictRequireSelfie(typeof res.requireSelfie === "boolean" ? res.requireSelfie : Boolean(features.selfiePresensi));
         setConflictOpen(true);
         setMsg(`Ada ${(res.eligibleKegiatan ?? []).length} kegiatan aktif di wilayah ini. Pilih yang kamu hadiri.`);
       } else if (res?.status === "gps_required") {
@@ -487,32 +516,109 @@ export default function MemberHomePage({
 
   async function resolveConflict(selectedId: string) {
     if (resolving) return;
-    setResolving(true);
+    const picked = conflictList.find((k) => k.id === selectedId);
+    await stopScan();
+    setConflictOpen(false);
+    setSelfieError(null);
+    if (!conflictRequireSelfie) {
+      setResolving(true);
+      try {
+        const nowTime = new Date();
+        const jam = `${String(nowTime.getHours()).padStart(2, "0")}:${String(nowTime.getMinutes()).padStart(2, "0")}`;
+        await apiFetch("/api/absensi/resolve", {
+          method: "POST",
+          body: JSON.stringify({
+            selectedKegiatanId: selectedId,
+            allEligibleKegiatanIds: conflictAll.map((k) => k.id),
+            lat: gps?.lat,
+            lng: gps?.lng,
+            accuracy: gps?.acc ?? undefined,
+            qrWilayahLevel: qr?.level,
+          }),
+        });
+        const izinCount = Math.max(0, conflictAll.length - 1);
+        setConflictList([]);
+        setConflictAll([]);
+        void loadRiwayat();
+        setResultModal({ kind: "success", judul: picked?.judul || "Kegiatan Terpilih", jam, izinCount });
+      } catch (e: unknown) {
+        setResultModal({ kind: "error", message: e instanceof Error ? e.message : "Gagal mencatat absensi." });
+      } finally {
+        setResolving(false);
+      }
+      return;
+    }
+    setPendingSelfie({
+      mode: "resolve",
+      selectedKegiatanId: selectedId,
+      allEligibleKegiatanIds: conflictAll.map((k) => k.id),
+      qrWilayahLevel: qr?.level,
+      kegiatanJudul: picked?.judul || "Kegiatan Terpilih",
+      lat: gps?.lat,
+      lng: gps?.lng,
+      accuracy: gps?.acc ?? undefined,
+    });
+  }
+
+  async function handleSelfieSubmit(payload: SelfieVerifyPayload) {
+    if (!pendingSelfie || selfieSubmitting) return;
+    setSelfieSubmitting(true);
+    setSelfieError(null);
     try {
-      await apiFetch("/api/absensi/resolve", {
-        method: "POST",
-        body: JSON.stringify({
-          selectedKegiatanId: selectedId,
-          allEligibleKegiatanIds: conflictAll.map((k) => k.id),
-          lat: gps?.lat,
-          lng: gps?.lng,
-          accuracy: gps?.acc,
-          qrWilayahLevel: qr?.level,
-        }),
-      });
-      const picked = conflictList.find((k) => k.id === selectedId);
       const nowTime = new Date();
       const jam = `${String(nowTime.getHours()).padStart(2, "0")}:${String(nowTime.getMinutes()).padStart(2, "0")}`;
-      if (picked) {
+      if (pendingSelfie.mode === "scan") {
+        const res: any = await apiFetch("/api/absensi/scan", {
+          method: "POST",
+          body: JSON.stringify({
+            qrToken: pendingSelfie.qrToken,
+            lat: pendingSelfie.lat,
+            lng: pendingSelfie.lng,
+            accuracy: pendingSelfie.accuracy,
+            faceEmbedding: payload.faceEmbedding,
+            selfieImageBase64: payload.selfieImageBase64,
+          }),
+        });
+        if (res?.status === "success" && res?.attendedKegiatan) {
+          const k = res.attendedKegiatan as ConflictKegiatan;
+          setPendingSelfie(null);
+          void loadRiwayat();
+          setResultModal({
+            kind: "success",
+            judul: k.judul,
+            jam,
+            izinCount: Array.isArray(res?.autoIzinKegiatan) ? res.autoIzinKegiatan.length : 0,
+          });
+        } else {
+          setSelfieError(res?.message || "Gagal memverifikasi absensi.");
+        }
+      } else {
+        setResolving(true);
+        await apiFetch("/api/absensi/resolve", {
+          method: "POST",
+          body: JSON.stringify({
+            selectedKegiatanId: pendingSelfie.selectedKegiatanId,
+            allEligibleKegiatanIds: pendingSelfie.allEligibleKegiatanIds,
+            lat: pendingSelfie.lat,
+            lng: pendingSelfie.lng,
+            accuracy: pendingSelfie.accuracy,
+            qrWilayahLevel: pendingSelfie.qrWilayahLevel,
+            faceEmbedding: payload.faceEmbedding,
+            selfieImageBase64: payload.selfieImageBase64,
+          }),
+        });
+        const judul = pendingSelfie.kegiatanJudul;
+        const izinCount = Math.max(0, (pendingSelfie.allEligibleKegiatanIds?.length ?? 1) - 1);
+        setPendingSelfie(null);
+        setConflictList([]);
+        setConflictAll([]);
         void loadRiwayat();
-        setResultModal({ kind: "success", judul: picked.judul, jam, izinCount: Math.max(0, conflictAll.length - 1) });
+        setResultModal({ kind: "success", judul, jam, izinCount });
       }
-      setConflictOpen(false);
-      setConflictList([]);
-      setConflictAll([]);
-    } catch (e: any) {
-      setMsg(e?.message || "Gagal memilih kegiatan");
+    } catch (e: unknown) {
+      setSelfieError(e instanceof Error ? e.message : "Verifikasi wajah gagal. Coba ambil selfie ulang.");
     } finally {
+      setSelfieSubmitting(false);
       setResolving(false);
     }
   }
@@ -771,6 +877,19 @@ export default function MemberHomePage({
             </div>
           </div>
         )}
+
+        <SelfieVerifyModal
+          open={Boolean(pendingSelfie)}
+          kegiatanJudul={pendingSelfie?.kegiatanJudul}
+          submitting={selfieSubmitting}
+          serverError={selfieError}
+          onClose={() => {
+            setPendingSelfie(null);
+            setSelfieError(null);
+            resetScan();
+          }}
+          onSubmit={handleSelfieSubmit}
+        />
       </div>
 
       {/* 5. AGENDA TERDEKAT */}

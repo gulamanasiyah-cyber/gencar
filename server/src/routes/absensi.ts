@@ -6,10 +6,118 @@ import { isDiundang } from "../utils/undangan";
 import { isEventActiveNow, getWibDateStr } from "../utils/kegiatanTime";
 import { isGenerusEligibleForKegiatan, matchesQrScope } from "../utils/eligibility";
 import { requireAuth } from "../middleware/auth";
+import {
+  FACE_MATCH_MAX_DISTANCE,
+  euclideanDistance,
+  parseEmbedding,
+  stripDataUrlPrefix,
+  verifyFaceQualityWithKenari,
+} from "../services/faceVerification";
+import { getFeatureFlags } from "../utils/featureFlags";
 
-type Env = { DB: D1Database; JWT_SECRET: string; [k: string]: unknown };
+type Env = {
+  DB: D1Database;
+  JWT_SECRET: string;
+  R2_BUCKET?: R2Bucket;
+  LLM_API_BASE_URL?: string;
+  LLM_API_KEY?: string;
+  LLM_MODEL?: string;
+  [k: string]: unknown;
+};
 const r = new Hono<{ Bindings: Env }>();
 r.use("/*", requireAuth());
+
+function base64ToUint8Array(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function verifySelfieForAbsensi(
+  env: Env,
+  db: any,
+  resolvedGenerus: any,
+  body: any
+): Promise<
+  | { ok: true; selfieFoto: string | null; faceDistance: number | null; faceQualityScore: number | null; faceVerified: number }
+  | { ok: false; status: 400 | 403; error: string; code: string; faceDistance?: number; wajahJelas?: number | null; bukanLayar?: number | null }
+> {
+  const selfieVec = parseEmbedding(body.faceEmbedding);
+  if (!selfieVec) {
+    return { ok: false, status: 400, error: "Data vektor wajah selfie tidak valid. Ulangi pengambilan selfie.", code: "INVALID_EMBEDDING" };
+  }
+  const rawSelfie = typeof body.selfieImageBase64 === "string" ? body.selfieImageBase64.trim() : "";
+  if (!rawSelfie) {
+    return { ok: false, status: 400, error: "Foto selfie diperlukan untuk verifikasi wajah.", code: "SELFIE_REQUIRED" };
+  }
+
+  // 1. Gate kualitas wajah via Kenari System One (jev-1-14)
+  const quality = await verifyFaceQualityWithKenari(env as Record<string, unknown>, rawSelfie);
+  if (!quality.ok) {
+    return {
+      ok: false,
+      status: 400,
+      error: quality.reason || "Wajah pada selfie tidak terlihat jelas. Lepas masker/topi dan coba di tempat terang.",
+      code: "FACE_QUALITY_FAILED",
+      wajahJelas: quality.wajahJelas,
+      bukanLayar: quality.bukanLayar,
+    };
+  }
+
+  // 2. Bandingkan 1:1 dengan embedding profil tersimpan (atau auto-enroll jika akun lama belum punya embedding)
+  let faceDistance: number | null = null;
+  const storedVec = parseEmbedding(resolvedGenerus.faceEmbedding);
+  if (storedVec) {
+    faceDistance = Number(euclideanDistance(storedVec, selfieVec).toFixed(4));
+    if (faceDistance > FACE_MATCH_MAX_DISTANCE) {
+      return {
+        ok: false,
+        status: 403,
+        error: `Wajah selfie tidak cocok dengan foto profil kamu (jarak ${faceDistance.toFixed(2)} > ${FACE_MATCH_MAX_DISTANCE}). Pastikan wajah menghadap kamera di tempat terang.`,
+        code: "FACE_MISMATCH",
+        faceDistance,
+      };
+    }
+  } else {
+    // Akun lama belum punya embedding: setelah lolos Kenari kualitas wajah, simpan sebagai baseline
+    await db
+      .update(generus)
+      .set({
+        faceEmbedding: JSON.stringify(selfieVec),
+        faceEnrolledAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      } as any)
+      .where(eq(generus.id, resolvedGenerus.id));
+    faceDistance = 0;
+  }
+
+  // 3. Simpan foto selfie ke R2 jika tersedia
+  let selfieFoto: string | null = null;
+  if (env.R2_BUCKET) {
+    const parsedImg = stripDataUrlPrefix(rawSelfie);
+    if (parsedImg) {
+      const ext = parsedImg.format === "png" ? "png" : "jpg";
+      const key = `selfie-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+      try {
+        await env.R2_BUCKET.put(`uploads/${key}`, base64ToUint8Array(parsedImg.base64), {
+          httpMetadata: { contentType: ext === "png" ? "image/png" : "image/jpeg" },
+        });
+        selfieFoto = `/api/images/${key}`;
+      } catch {
+        selfieFoto = null;
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    selfieFoto,
+    faceDistance,
+    faceQualityScore: quality.wajahJelas,
+    faceVerified: 1,
+  };
+}
 
 // Riwayat absensi milik user sendiri (member beranda) — dukung filter status & limit
 r.get("/mine", async (c) => {
@@ -366,7 +474,49 @@ r.post("/scan", async (c) => {
     }
     return c.json({ status: "no_event", message: "Tidak ada kegiatan aktif untuk wilayah ini saat ini." });
   }
+  const flags = await getFeatureFlags(c.env as any);
+  const requireSelfie = Boolean(flags.selfiePresensi);
+
   if (freshB.length === 1) {
+    let verif: {
+      selfieFoto: string | null;
+      faceDistance: number | null;
+      faceQualityScore: number | null;
+      faceVerified: number;
+    } = { selfieFoto: null, faceDistance: null, faceQualityScore: null, faceVerified: 0 };
+
+    if (requireSelfie) {
+      // Minta verifikasi selfie + embedding 1:1 jika belum dikirim
+      if (!body.faceEmbedding && !body.selfieImageBase64) {
+        return c.json({
+          status: "selfie_required",
+          qrWilayahLevel: qr.level,
+          eligibleKegiatan: freshB.map(toKegiatanCard),
+          allConcurrentKegiatan: A.filter((k: any) => !doneSet.has(k.id)).map(toKegiatanCard),
+          hasEnrolledFace: Boolean(resolvedGenerus.faceEmbedding),
+        });
+      }
+      const checked = await verifySelfieForAbsensi(c.env, db, resolvedGenerus, body);
+      if (!checked.ok) {
+        return c.json(
+          {
+            error: checked.error,
+            code: checked.code,
+            faceDistance: checked.faceDistance,
+            wajahJelas: checked.wajahJelas,
+            bukanLayar: checked.bukanLayar,
+          },
+          checked.status
+        );
+      }
+      verif = {
+        selfieFoto: checked.selfieFoto,
+        faceDistance: checked.faceDistance,
+        faceQualityScore: checked.faceQualityScore,
+        faceVerified: checked.faceVerified,
+      };
+    }
+
     const target = freshB[0];
     const id = crypto.randomUUID();
     await db.insert(absensi).values({
@@ -381,6 +531,10 @@ r.post("/scan", async (c) => {
       lng: lng != null ? Number(lng) : null,
       accuracy: accuracy != null ? Number(accuracy) : null,
       qrWilayahLevel: qr.level,
+      selfieFoto: verif.selfieFoto,
+      faceDistance: verif.faceDistance,
+      faceQualityScore: verif.faceQualityScore,
+      faceVerified: verif.faceVerified,
     } as any);
     const others = A.filter((k: any) => k.id !== target.id && !doneSet.has(k.id));
     for (const o of others) {
@@ -401,12 +555,17 @@ r.post("/scan", async (c) => {
       status: "success",
       attendedKegiatan: toKegiatanCard(target),
       autoIzinKegiatan: others.map(toKegiatanCard),
+      faceDistance: verif.faceDistance,
+      faceQualityScore: verif.faceQualityScore,
     });
   }
   return c.json({
     status: "multiple",
+    qrWilayahLevel: qr.level,
     eligibleKegiatan: freshB.map(toKegiatanCard),
     allConcurrentKegiatan: A.filter((k: any) => !doneSet.has(k.id)).map(toKegiatanCard),
+    hasEnrolledFace: Boolean(resolvedGenerus.faceEmbedding),
+    requireSelfie,
   });
 });
 
@@ -426,6 +585,36 @@ r.post("/resolve", async (c) => {
   const target: any = await db.query.kegiatan.findFirst({ where: eq(kegiatan.id, selectedKegiatanId) });
   if (!target) return c.json({ error: "Kegiatan tidak ditemukan" }, 404);
 
+  const flags = await getFeatureFlags(c.env as any);
+  let verif: {
+    selfieFoto: string | null;
+    faceDistance: number | null;
+    faceQualityScore: number | null;
+    faceVerified: number;
+  } = { selfieFoto: null, faceDistance: null, faceQualityScore: null, faceVerified: 0 };
+
+  if (flags.selfiePresensi) {
+    const checked = await verifySelfieForAbsensi(c.env, db, resolvedGenerus, body);
+    if (!checked.ok) {
+      return c.json(
+        {
+          error: checked.error,
+          code: checked.code,
+          faceDistance: checked.faceDistance,
+          wajahJelas: checked.wajahJelas,
+          bukanLayar: checked.bukanLayar,
+        },
+        checked.status
+      );
+    }
+    verif = {
+      selfieFoto: checked.selfieFoto,
+      faceDistance: checked.faceDistance,
+      faceQualityScore: checked.faceQualityScore,
+      faceVerified: checked.faceVerified,
+    };
+  }
+
   const now = new Date();
   const existing: any = await db.query.absensi.findFirst({
     where: and(eq(absensi.kegiatanId, selectedKegiatanId), eq(absensi.generusId, resolvedGenerus.id)),
@@ -443,6 +632,10 @@ r.post("/resolve", async (c) => {
       lng: lng != null ? Number(lng) : null,
       accuracy: accuracy != null ? Number(accuracy) : null,
       qrWilayahLevel: qrWilayahLevel || null,
+      selfieFoto: verif.selfieFoto,
+      faceDistance: verif.faceDistance,
+      faceQualityScore: verif.faceQualityScore,
+      faceVerified: verif.faceVerified,
     } as any);
   }
   const others = (allEligibleKegiatanIds as string[]).filter((id) => id !== selectedKegiatanId);

@@ -4,6 +4,8 @@ import type { MemberIdentity } from "./types";
 import type { AchievementState } from "./types";
 import { AVATARS, isAvatarUnlocked, avatarUnlockProgress, resolveGender, isAvatarGenderMismatch, type AvatarGender } from "./avatarCatalog";
 import { uploadImageDirect } from "../../lib/storage";
+import { apiFetch } from "../../lib/api";
+import { extractSingleFace } from "../../lib/faceApi";
 
 type Props = {
   me: MemberIdentity;
@@ -38,36 +40,41 @@ export default function AvatarPicker({ me, achievements, onClose, onPick }: Prop
     setUploadStatus("uploading");
     setErrorMessage(null);
     try {
-      const result = await uploadImageDirect(file);
-      await onPick(null, displayGender, result.viewUrl);
+      // 1. Ekstrak embedding wajah 128-dim di browser + cek kejelasan via Kenari
+      const extracted = await extractSingleFace(file);
+      await apiFetch("/api/face/check-quality", {
+        method: "POST",
+        body: JSON.stringify({ imageBase64: extracted.imageBase64 }),
+      });
+
+      // 2. Upload foto ke R2 (atau fallback base64)
+      let finalUrl = extracted.imageBase64;
+      try {
+        const result = await uploadImageDirect(file);
+        finalUrl = result.viewUrl;
+      } catch {
+        // pakai dataUrl 512px dari extracted
+      }
+
+      // 3. Simpan foto + faceEmbedding ke D1
+      await apiFetch("/api/profile", {
+        method: "PUT",
+        body: JSON.stringify({
+          foto: finalUrl,
+          faceEmbedding: extracted.embedding,
+          faceImageBase64: extracted.imageBase64,
+        }),
+      });
+
+      await onPick(null, displayGender, finalUrl);
       setUploadStatus("success");
       setTimeout(() => {
         setUploadStatus("idle");
         onClose();
-      }, 1200);
+      }, 1000);
     } catch (err: any) {
-      // Fallback base64
-      const reader = new FileReader();
-      reader.onload = async (ev) => {
-        if (ev.target?.result) {
-          try {
-            await onPick(null, displayGender, ev.target.result as string);
-            setUploadStatus("success");
-            setTimeout(() => {
-              setUploadStatus("idle");
-              onClose();
-            }, 1200);
-          } catch (e2: any) {
-            setUploadStatus("error");
-            setErrorMessage(e2.message || "Gagal menyimpan foto");
-          }
-        }
-      };
-      reader.onerror = () => {
-        setUploadStatus("error");
-        setErrorMessage("Gagal membaca file gambar");
-      };
-      reader.readAsDataURL(file);
+      setUploadStatus("error");
+      setErrorMessage(err?.message || "Gagal memverifikasi atau menyimpan foto profil.");
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = "";
     }

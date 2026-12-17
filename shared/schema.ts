@@ -61,6 +61,8 @@ export const generus = sqliteTable("generus", {
   makananMinumanFavorit: text("makanan_minuman_favorit"),
   suku: text("suku"),
   foto: text("foto"),
+  faceEmbedding: text("face_embedding"),
+  faceEnrolledAt: text("face_enrolled_at"),
   avatarId: text("avatar_id"),
   desaId: integer("desa_id").references(() => desa.id, { onDelete: "set null" }),
   kelompokId: integer("kelompok_id").references(() => kelompok.id, { onDelete: "set null" }),
@@ -170,6 +172,10 @@ export const absensi = sqliteTable("absensi", {
   keterangan: text("keterangan", { enum: ["hadir", "izin", "alpha"] }).default("hadir"),
   catatan: text("catatan"),                                                                // Keterangan / Alasan
   buktiFoto: text("bukti_foto"),                                                           // URL foto bukti izin
+  selfieFoto: text("selfie_foto"),                                                         // URL foto selfie verifikasi absensi
+  faceDistance: real("face_distance"),                                                     // Euclidean distance 1:1 embedding
+  faceQualityScore: real("face_quality_score"),                                            // Skor Kenari jev-1-14 wajah_jelas
+  faceVerified: integer("face_verified"),                                                  // 1 = lolos verifikasi wajah 1:1
   izinSumber: text("izin_sumber", { enum: ["ajuan", "bentrok"] }),                        // Asal status izin
   lat: real("lat"),
   lng: real("lng"),

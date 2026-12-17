@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Briefcase, Store, MessagesSquare, UserCheck, Eye, EyeOff, Info, CheckCircle2, AlertCircle } from "lucide-react";
+import { Briefcase, Store, MessagesSquare, UserCheck, ScanFace, Eye, EyeOff, Info, CheckCircle2, AlertCircle } from "lucide-react";
 import PageHeader from "../../components/admin/PageHeader";
 import ChangePasswordCard from "../../components/ChangePasswordCard";
 import NotificationToggle from "../../components/NotificationToggle";
@@ -29,6 +29,17 @@ const FEATURE_ITEMS: FeatureCardItem[] = [
     icon: UserCheck,
     accentBg: "#fef3c7",
     accentColor: "#b45309",
+  },
+  {
+    key: "selfiePresensi",
+    title: "Selfie Presensi (Verifikasi Wajah 1:1)",
+    subtitle: "Wajibkan selfie kamera langsung (liveness + cocok 1:1 foto profil) saat anggota scan QR presensi kegiatan.",
+    impact: "Jika dimatikan, scan QR langsung mencatat kehadiran tanpa selfie. Pendaftaran wajah saat upload foto profil & registrasi akun tetap wajib.",
+    onLabel: "Wajib Selfie",
+    offLabel: "Tanpa Selfie",
+    icon: ScanFace,
+    accentBg: "#f0fdfa",
+    accentColor: "#0f766e",
   },
   {
     key: "pekerjaan",

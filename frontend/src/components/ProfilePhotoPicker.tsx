@@ -1,6 +1,8 @@
 import React, { useRef, useState } from "react";
-import { Camera, Loader2, Trash2, Upload } from "lucide-react";
+import { Camera, CheckCircle2, Loader2, Trash2, Upload } from "lucide-react";
 import { uploadImageDirect, uploadImageWithInvite } from "../lib/storage";
+import { apiFetch } from "../lib/api";
+import { extractSingleFace } from "../lib/faceApi";
 
 async function compressImageToDataUrl(file: File, maxDim = 512): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -32,14 +34,20 @@ export function ProfilePhotoPicker({
   onChange,
   inviteToken,
   label = "Foto Profil",
+  requireFaceEnrollment = false,
+  onFaceExtracted,
 }: {
   value: string;
   onChange: (val: string) => void;
   inviteToken?: string;
   label?: string;
+  requireFaceEnrollment?: boolean;
+  onFaceExtracted?: (data: { embedding: number[]; imageBase64: string } | null) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [stage, setStage] = useState<string | null>(null);
+  const [faceOk, setFaceOk] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   async function handleFile(file: File) {
@@ -52,21 +60,42 @@ export function ProfilePhotoPicker({
       return;
     }
     setErr(null);
+    setFaceOk(false);
     setUploading(true);
     try {
-      const res = inviteToken
-        ? await uploadImageWithInvite(file, inviteToken)
-        : await uploadImageDirect(file);
-      onChange(res.viewUrl);
-    } catch {
-      try {
-        const dataUrl = await compressImageToDataUrl(file);
-        onChange(dataUrl);
-      } catch {
-        setErr("Gagal memproses foto.");
+      let extracted: { embedding: number[]; imageBase64: string } | null = null;
+      if (requireFaceEnrollment) {
+        const resFace = await extractSingleFace(file, (s) => setStage(s));
+        setStage("Memeriksa kejelasan wajah (Kenari AI)...");
+        await apiFetch("/api/face/check-quality", {
+          method: "POST",
+          body: JSON.stringify({ imageBase64: resFace.imageBase64, inviteToken: inviteToken || undefined }),
+        });
+        extracted = { embedding: resFace.embedding, imageBase64: resFace.imageBase64 };
       }
+
+      setStage("Mengunggah foto...");
+      let finalUrl = "";
+      try {
+        const res = inviteToken
+          ? await uploadImageWithInvite(file, inviteToken)
+          : await uploadImageDirect(file);
+        finalUrl = res.viewUrl;
+      } catch {
+        finalUrl = await compressImageToDataUrl(file);
+      }
+
+      onChange(finalUrl);
+      if (extracted) {
+        setFaceOk(true);
+        onFaceExtracted?.(extracted);
+      }
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Gagal memproses foto.");
+      onFaceExtracted?.(null);
     } finally {
       setUploading(false);
+      setStage(null);
     }
   }
 
@@ -128,8 +157,17 @@ export function ProfilePhotoPicker({
 
         <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 4 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
-            {value ? "Foto profil terpilih" : "Unggah foto profil (JPG/PNG/WebP)"}
+            {uploading
+              ? stage || "Memproses foto..."
+              : value
+                ? "Foto profil terpilih"
+                : "Unggah foto profil (JPG/PNG/WebP)"}
           </div>
+          {faceOk && !uploading && (
+            <div style={{ fontSize: 11, color: "#15803d", display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 600 }}>
+              <CheckCircle2 size={12} /> Wajah jelas & terverifikasi untuk absensi 1:1
+            </div>
+          )}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <button
               type="button"
@@ -144,7 +182,11 @@ export function ProfilePhotoPicker({
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => onChange("")}
+                onClick={() => {
+                  onChange("");
+                  setFaceOk(false);
+                  onFaceExtracted?.(null);
+                }}
                 style={{ fontSize: 11, padding: "4px 10px", color: "#dc2626", display: "inline-flex", alignItems: "center", gap: 5 }}
               >
                 <Trash2 size={12} /> Hapus

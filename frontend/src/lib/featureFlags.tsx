@@ -40,6 +40,10 @@ export function FeatureFlagsProvider({ children }: { children: React.ReactNode }
             typeof res.registrationApproval === "boolean"
               ? res.registrationApproval
               : DEFAULT_FEATURE_FLAGS.registrationApproval,
+          selfiePresensi:
+            typeof res.selfiePresensi === "boolean"
+              ? res.selfiePresensi
+              : DEFAULT_FEATURE_FLAGS.selfiePresensi,
         });
       }
     } catch {

@@ -31,6 +31,7 @@ export default function MemberShell({
   const { features } = useFeatureFlags();
   const { user, refresh } = useAuth();
   const [mandatoryFoto, setMandatoryFoto] = useState("");
+  const [mandatoryFace, setMandatoryFace] = useState<{ embedding: number[]; imageBase64: string } | null>(null);
   const [savingFoto, setSavingFoto] = useState(false);
   const [fotoErr, setFotoErr] = useState<string | null>(null);
   const [fotoSaved, setFotoSaved] = useState(false);
@@ -44,6 +45,7 @@ export default function MemberShell({
   useEffect(() => {
     setFotoSaved(false);
     setMandatoryFoto("");
+    setMandatoryFace(null);
     setFotoErr(null);
   }, [user?.id, user?.userId]);
 
@@ -75,7 +77,11 @@ export default function MemberShell({
     try {
       await apiFetch("/api/profile", {
         method: "PUT",
-        body: JSON.stringify({ foto: mandatoryFoto }),
+        body: JSON.stringify({
+          foto: mandatoryFoto,
+          faceEmbedding: mandatoryFace?.embedding,
+          faceImageBase64: mandatoryFace?.imageBase64,
+        }),
       });
       setFotoSaved(true);
       onFotoUpdated?.(mandatoryFoto);
@@ -254,7 +260,13 @@ export default function MemberShell({
               </div>
             </div>
 
-            <ProfilePhotoPicker value={mandatoryFoto} onChange={setMandatoryFoto} label="Foto Profil Sendiri *" />
+            <ProfilePhotoPicker
+              value={mandatoryFoto}
+              onChange={setMandatoryFoto}
+              requireFaceEnrollment
+              onFaceExtracted={setMandatoryFace}
+              label="Foto Profil Sendiri (Wajah Jelas) *"
+            />
 
             <div
               style={{
