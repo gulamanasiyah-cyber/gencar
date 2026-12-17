@@ -3,27 +3,170 @@
 
 type FaceApiModule = typeof import("@vladmandic/face-api");
 
+export type FaceModelLoadState = {
+  status: "idle" | "loading" | "ready" | "error";
+  percent: number;
+  loadedBytes: number;
+  totalBytes: number;
+  label: string;
+  error?: string;
+};
+
+const MODEL_WEIGHT_FILES = [
+  { url: "/models/tiny_face_detector_model.bin", fallbackSize: 193321 },
+  { url: "/models/face_landmark_68_tiny_model.bin", fallbackSize: 77224 },
+  { url: "/models/face_recognition_model.bin", fallbackSize: 6444032 },
+] as const;
+
+const TOTAL_FALLBACK_BYTES = MODEL_WEIGHT_FILES.reduce((acc, f) => acc + f.fallbackSize, 0);
+
 let faceApiPromise: Promise<FaceApiModule> | null = null;
 let modelsLoadedPromise: Promise<void> | null = null;
+let modelLoadState: FaceModelLoadState = {
+  status: "idle",
+  percent: 0,
+  loadedBytes: 0,
+  totalBytes: TOTAL_FALLBACK_BYTES,
+  label: "Menyiapkan model verifikasi wajah...",
+};
 
-export async function loadFaceApi(): Promise<FaceApiModule> {
-  if (!faceApiPromise) {
-    faceApiPromise = import("@vladmandic/face-api");
+const progressListeners = new Set<(state: FaceModelLoadState) => void>();
+
+function emitModelState(patch: Partial<FaceModelLoadState>) {
+  modelLoadState = { ...modelLoadState, ...patch };
+  for (const fn of progressListeners) {
+    try {
+      fn(modelLoadState);
+    } catch {}
   }
-  const faceapi = await faceApiPromise;
-  if (!modelsLoadedPromise) {
-    modelsLoadedPromise = Promise.all([
-      faceapi.nets.tinyFaceDetector.loadFromUri("/models"),
-      faceapi.nets.faceLandmark68TinyNet.loadFromUri("/models"),
-      faceapi.nets.faceRecognitionNet.loadFromUri("/models"),
-    ]).then(() => undefined);
+}
+
+export function getFaceModelLoadState(): FaceModelLoadState {
+  return modelLoadState;
+}
+
+export function subscribeFaceModelProgress(listener: (state: FaceModelLoadState) => void): () => void {
+  progressListeners.add(listener);
+  listener(modelLoadState);
+  return () => {
+    progressListeners.delete(listener);
+  };
+}
+
+export function formatMB(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function prefetchWeightsWithProgress(): Promise<void> {
+  const perFileLoaded: number[] = MODEL_WEIGHT_FILES.map(() => 0);
+  const perFileTotal: number[] = MODEL_WEIGHT_FILES.map((f) => f.fallbackSize);
+
+  const report = () => {
+    const loaded = perFileLoaded.reduce((a, b) => a + b, 0);
+    const total = Math.max(perFileTotal.reduce((a, b) => a + b, 0), 1);
+    const ratio = Math.min(1, loaded / total);
+    // 10% -> 88% untuk fase unduh bobot model
+    const percent = Math.min(88, Math.max(10, Math.round(10 + ratio * 78)));
+    emitModelState({
+      status: "loading",
+      percent,
+      loadedBytes: Math.min(loaded, total),
+      totalBytes: total,
+      label: `Mengunduh model wajah... ${percent}% (${formatMB(Math.min(loaded, total))} / ${formatMB(total)})`,
+    });
+  };
+
+  report();
+
+  await Promise.all(
+    MODEL_WEIGHT_FILES.map(async (item, idx) => {
+      try {
+        const res = await fetch(item.url, { cache: "default" });
+        if (!res.ok) return;
+        const cl = Number(res.headers.get("content-length") || 0);
+        if (cl > 0) perFileTotal[idx] = cl;
+        if (!res.body) {
+          await res.arrayBuffer();
+          perFileLoaded[idx] = perFileTotal[idx];
+          report();
+          return;
+        }
+        const reader = res.body.getReader();
+        let received = 0;
+        let lastEmit = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          received += value?.byteLength ?? 0;
+          perFileLoaded[idx] = received;
+          const now = Date.now();
+          if (now - lastEmit >= 80) {
+            lastEmit = now;
+            report();
+          }
+        }
+        perFileLoaded[idx] = Math.max(received, perFileTotal[idx]);
+        report();
+      } catch {
+        // Jika prefetch gagal, biarkan loadFromUri memuat normal
+      }
+    })
+  );
+}
+
+export async function loadFaceApi(onProgress?: (state: FaceModelLoadState) => void): Promise<FaceApiModule> {
+  const unsub = onProgress ? subscribeFaceModelProgress(onProgress) : null;
+  try {
+    if (modelLoadState.status !== "ready") {
+      emitModelState({
+        status: "loading",
+        percent: Math.max(modelLoadState.percent, 5),
+        label: "Memuat modul verifikasi wajah...",
+        error: undefined,
+      });
+    }
+    if (!faceApiPromise) {
+      faceApiPromise = import("@vladmandic/face-api");
+    }
+    const faceapi = await faceApiPromise;
+    if (!modelsLoadedPromise) {
+      modelsLoadedPromise = (async () => {
+        try {
+          await prefetchWeightsWithProgress();
+          emitModelState({
+            status: "loading",
+            percent: 92,
+            loadedBytes: modelLoadState.totalBytes,
+            label: "Menginisialisasi sensor wajah...",
+          });
+          await Promise.all([
+            faceapi.nets.tinyFaceDetector.loadFromUri("/models"),
+            faceapi.nets.faceLandmark68TinyNet.loadFromUri("/models"),
+            faceapi.nets.faceRecognitionNet.loadFromUri("/models"),
+          ]);
+          emitModelState({
+            status: "ready",
+            percent: 100,
+            loadedBytes: modelLoadState.totalBytes,
+            label: "Model wajah siap",
+          });
+        } catch (err) {
+          modelsLoadedPromise = null;
+          const msg = err instanceof Error ? err.message : "Gagal mengunduh model verifikasi wajah.";
+          emitModelState({ status: "error", error: msg, label: msg });
+          throw err;
+        }
+      })();
+    }
+    await modelsLoadedPromise;
+    return faceapi;
+  } finally {
+    unsub?.();
   }
-  await modelsLoadedPromise;
-  return faceapi;
 }
 
 export function isFaceModelsLoaded(): boolean {
-  return modelsLoadedPromise !== null;
+  return modelLoadState.status === "ready";
 }
 
 export async function renderToCanvas(
@@ -167,8 +310,10 @@ export async function extractSingleFace(
   source: File | HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
   onProgress?: (stage: string) => void
 ): Promise<ExtractedFace> {
-  onProgress?.("Menyiapkan model verifikasi wajah...");
-  const faceapi = await loadFaceApi();
+  onProgress?.(modelLoadState.status === "ready" ? "Menyiapkan sensor wajah..." : "Mengunduh model verifikasi wajah...");
+  const faceapi = await loadFaceApi((st) => {
+    if (st.status === "loading") onProgress?.(st.label);
+  });
 
   onProgress?.("Memeriksa posisi wajah...");
   const { canvas, dataUrl } = await renderToCanvas(source, 512);

@@ -1,11 +1,18 @@
-import { useMemo, useState, useRef } from "react";
-import { Lock, X, Check, Camera, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useState, useRef } from "react";
+import { Lock, X, Check, Camera, Download, Loader2 } from "lucide-react";
 import type { MemberIdentity } from "./types";
 import type { AchievementState } from "./types";
 import { AVATARS, isAvatarUnlocked, avatarUnlockProgress, resolveGender, isAvatarGenderMismatch, type AvatarGender } from "./avatarCatalog";
 import { uploadImageDirect } from "../../lib/storage";
 import { apiFetch } from "../../lib/api";
-import { extractSingleFace } from "../../lib/faceApi";
+import {
+  extractSingleFace,
+  formatMB,
+  getFaceModelLoadState,
+  subscribeFaceModelProgress,
+  type FaceModelLoadState,
+} from "../../lib/faceApi";
+import { PhotoCropModal } from "../../components/PhotoCropModal";
 
 type Props = {
   me: MemberIdentity;
@@ -21,33 +28,51 @@ export default function AvatarPicker({ me, achievements, onClose, onPick }: Prop
   const displayGender: AvatarGender = genderLocked ? (initialGender as AvatarGender) : gender;
 
   const [uploadStatus, setUploadStatus] = useState<"idle" | "uploading" | "success" | "error">("idle");
+  const [stage, setStage] = useState<string>("Memproses foto...");
+  const [modelState, setModelState] = useState<FaceModelLoadState>(() => getFaceModelLoadState());
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return subscribeFaceModelProgress(setModelState);
+  }, []);
 
   const list = useMemo(() => AVATARS.filter((a) => a.gender === displayGender), [displayGender]);
 
   const currentId = me.avatarId ?? (displayGender === "cewek" ? "caya-base" : "genta-base");
   const hasCustomPhoto = Boolean(me.foto && !me.avatarId);
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    if (fileInputRef.current) fileInputRef.current.value = "";
     if (!file) return;
     if (!file.type.startsWith("image/")) {
       alert("Hanya file gambar yang diperbolehkan.");
       return;
     }
+    if (file.size > 15 * 1024 * 1024) {
+      alert("Ukuran foto maksimal 15 MB.");
+      return;
+    }
+    setCropFile(file);
+  };
 
+  const processCroppedFile = async (file: File) => {
     setUploadStatus("uploading");
+    setStage("Menyiapkan verifikasi wajah...");
     setErrorMessage(null);
     try {
       // 1. Ekstrak embedding wajah 128-dim di browser + cek kejelasan via Kenari
-      const extracted = await extractSingleFace(file);
+      const extracted = await extractSingleFace(file, (s) => setStage(s));
+      setStage("Memeriksa kejelasan wajah (Kenari AI)...");
       await apiFetch("/api/face/check-quality", {
         method: "POST",
         body: JSON.stringify({ imageBase64: extracted.imageBase64 }),
       });
 
       // 2. Upload foto ke R2 (atau fallback base64)
+      setStage("Mengunggah foto ke R2...");
       let finalUrl = extracted.imageBase64;
       try {
         const result = await uploadImageDirect(file);
@@ -57,6 +82,7 @@ export default function AvatarPicker({ me, achievements, onClose, onPick }: Prop
       }
 
       // 3. Simpan foto + faceEmbedding ke D1
+      setStage("Menyimpan profil & data wajah...");
       await apiFetch("/api/profile", {
         method: "PUT",
         body: JSON.stringify({
@@ -205,10 +231,57 @@ export default function AvatarPicker({ me, achievements, onClose, onPick }: Prop
 
         {/* MODAL STATUS / LOADING OVERLAY */}
         {uploadStatus === "uploading" && (
-          <div style={{ position: "absolute", inset: 0, background: "rgba(255,255,255,0.92)", backdropFilter: "blur(4px)", borderRadius: 24, zIndex: 80, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12 }}>
-            <Loader2 size={36} className="animate-spin" color="var(--primary)" />
-            <div style={{ fontWeight: 800, fontSize: 15, color: "var(--ink)" }}>Mengupload Foto ke R2…</div>
-            <div className="muted" style={{ fontSize: 12 }}>Mohon tunggu sebentar</div>
+          <div style={{ position: "absolute", inset: 0, background: "rgba(255,255,255,0.94)", backdropFilter: "blur(4px)", borderRadius: 24, zIndex: 80, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, padding: 24, textAlign: "center" }}>
+            {modelState.status === "loading" ? (
+              <>
+                <div style={{ width: 46, height: 46, borderRadius: "50%", background: "#ccfbf1", display: "grid", placeItems: "center", color: "#0f766e" }}>
+                  <Download size={22} style={{ animation: "pulse 1.4s ease-in-out infinite" }} />
+                </div>
+                <div style={{ fontWeight: 800, fontSize: 14, color: "var(--ink)" }}>
+                  {modelState.label || "Mengunduh model verifikasi wajah..."}
+                </div>
+                <div style={{ width: "100%", maxWidth: 260, display: "grid", gap: 6 }}>
+                  <div
+                    role="progressbar"
+                    aria-valuenow={modelState.percent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    style={{
+                      width: "100%",
+                      height: 8,
+                      borderRadius: 999,
+                      background: "#e2e8f0",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.max(4, modelState.percent)}%`,
+                        height: "100%",
+                        borderRadius: 999,
+                        background: "linear-gradient(90deg, #0d9488 0%, #14b8a6 100%)",
+                        transition: "width 180ms ease-out",
+                      }}
+                    />
+                  </div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: "#0f766e", fontVariantNumeric: "tabular-nums" }}>
+                    {modelState.percent}%
+                    {modelState.totalBytes > 0
+                      ? ` · ${formatMB(modelState.loadedBytes)} / ${formatMB(modelState.totalBytes)}`
+                      : ""}
+                  </div>
+                </div>
+                <div className="muted" style={{ fontSize: 11 }}>
+                  Sekali unduh — selanjutnya otomatis dari cache browser
+                </div>
+              </>
+            ) : (
+              <>
+                <Loader2 size={36} className="animate-spin" color="var(--primary)" />
+                <div style={{ fontWeight: 800, fontSize: 14, color: "var(--ink)" }}>{stage}</div>
+                <div className="muted" style={{ fontSize: 12 }}>Mohon tunggu sebentar</div>
+              </>
+            )}
           </div>
         )}
 
@@ -234,6 +307,19 @@ export default function AvatarPicker({ me, achievements, onClose, onPick }: Prop
           </div>
         )}
       </div>
+
+      {cropFile && (
+        <PhotoCropModal
+          file={cropFile}
+          title="Potong Foto Profil"
+          subtitle="Geser & perbesar agar wajah berada di tengah lingkaran dan terlihat jelas."
+          onCancel={() => setCropFile(null)}
+          onConfirm={(cropped) => {
+            setCropFile(null);
+            void processCroppedFile(cropped);
+          }}
+        />
+      )}
     </div>
   );
 }

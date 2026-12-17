@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, CheckCircle2, Eye, Loader2, RefreshCw, ShieldCheck, X, AlertTriangle } from "lucide-react";
-import { extractSingleFace, inspectLiveFaceFrame, loadFaceApi, type LivenessChallenge } from "../lib/faceApi";
+import { Camera, CheckCircle2, Download, Eye, Loader2, RefreshCw, ShieldCheck, X, AlertTriangle } from "lucide-react";
+import {
+  extractSingleFace,
+  formatMB,
+  getFaceModelLoadState,
+  inspectLiveFaceFrame,
+  loadFaceApi,
+  subscribeFaceModelProgress,
+  type FaceModelLoadState,
+  type LivenessChallenge,
+} from "../lib/faceApi";
 
 export type SelfieVerifyPayload = {
   faceEmbedding: number[];
@@ -44,7 +53,8 @@ export function SelfieVerifyModal({
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraErr, setCameraErr] = useState<string | null>(null);
   const [cameraAttempt, setCameraAttempt] = useState(0);
-  const [modelReady, setModelReady] = useState(false);
+  const [modelState, setModelState] = useState<FaceModelLoadState>(() => getFaceModelLoadState());
+  const modelReady = modelState.status === "ready";
   const [stage, setStage] = useState<string | null>(null);
   const [localErr, setLocalErr] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -80,10 +90,11 @@ export function SelfieVerifyModal({
     setCameraReady(false);
     resetLiveness(pickChallenge());
 
+    const unsubProgress = subscribeFaceModelProgress((st) => {
+      if (active) setModelState(st);
+    });
+
     loadFaceApi()
-      .then(() => {
-        if (active) setModelReady(true);
-      })
       .catch(() => {
         if (active) setLocalErr("Gagal memuat model verifikasi wajah. Periksa koneksi internet.");
       });
@@ -125,6 +136,7 @@ export function SelfieVerifyModal({
 
     return () => {
       active = false;
+      unsubProgress();
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
@@ -444,7 +456,7 @@ export function SelfieVerifyModal({
                   pointerEvents: "none",
                 }}
               >
-                {modelReady ? livenessHint : "Menyiapkan sensor wajah live..."}
+                {modelReady ? livenessHint : modelState.label || "Mengunduh model wajah..."}
               </div>
             </>
           )}
@@ -486,19 +498,51 @@ export function SelfieVerifyModal({
           )}
         </div>
 
-        {/* Status model */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11.5, color: "var(--muted)" }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-            {modelReady ? (
-              <>
-                <CheckCircle2 size={13} color="#16a34a" /> Sensor liveness & wajah siap
-              </>
-            ) : (
-              <>
-                <Loader2 size={13} className="animate-spin" /> Menyiapkan model wajah (sekali unduh)...
-              </>
+        {/* Status & indikator download model */}
+        <div style={{ display: "grid", gap: 6, fontSize: 11.5, color: "var(--muted)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontWeight: modelReady ? 600 : 700, color: modelReady ? "var(--muted)" : "#0f766e" }}>
+              {modelReady ? (
+                <>
+                  <CheckCircle2 size={13} color="#16a34a" /> Sensor liveness & model wajah siap
+                </>
+              ) : (
+                <>
+                  <Download size={13} className="animate-bounce" /> Mengunduh model wajah (sekali unduh)
+                </>
+              )}
+            </span>
+            {!modelReady && (
+              <span style={{ fontWeight: 800, color: "#0f766e", fontVariantNumeric: "tabular-nums" }}>
+                {modelState.percent}% · {formatMB(modelState.loadedBytes)}/{formatMB(modelState.totalBytes)}
+              </span>
             )}
-          </span>
+          </div>
+          {!modelReady && (
+            <div
+              role="progressbar"
+              aria-valuenow={modelState.percent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              style={{
+                width: "100%",
+                height: 7,
+                borderRadius: 999,
+                background: "#e2e8f0",
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  width: `${Math.max(6, modelState.percent)}%`,
+                  height: "100%",
+                  borderRadius: 999,
+                  background: "linear-gradient(90deg, #0f766e, #14b8a6)",
+                  transition: "width 0.18s ease-out",
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {displayError && (

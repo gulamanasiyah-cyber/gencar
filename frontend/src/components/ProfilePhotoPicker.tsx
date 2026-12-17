@@ -1,8 +1,15 @@
-import React, { useRef, useState } from "react";
-import { Camera, CheckCircle2, Loader2, Trash2, Upload } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Camera, CheckCircle2, Download, Loader2, Trash2, Upload } from "lucide-react";
 import { uploadImageDirect, uploadImageWithInvite } from "../lib/storage";
 import { apiFetch } from "../lib/api";
-import { extractSingleFace } from "../lib/faceApi";
+import {
+  extractSingleFace,
+  formatMB,
+  getFaceModelLoadState,
+  subscribeFaceModelProgress,
+  type FaceModelLoadState,
+} from "../lib/faceApi";
+import { PhotoCropModal } from "./PhotoCropModal";
 
 async function compressImageToDataUrl(file: File, maxDim = 512): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -47,8 +54,14 @@ export function ProfilePhotoPicker({
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [stage, setStage] = useState<string | null>(null);
+  const [modelState, setModelState] = useState<FaceModelLoadState>(() => getFaceModelLoadState());
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const [faceOk, setFaceOk] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    return subscribeFaceModelProgress(setModelState);
+  }, []);
 
   async function handleFile(file: File) {
     if (!file.type.startsWith("image/")) {
@@ -101,8 +114,18 @@ export function ProfilePhotoPicker({
 
   function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
-    if (f) void handleFile(f);
     e.target.value = "";
+    if (!f) return;
+    if (!f.type.startsWith("image/")) {
+      setErr("Hanya file gambar (JPG, PNG, WebP) yang diperbolehkan.");
+      return;
+    }
+    if (f.size > 15 * 1024 * 1024) {
+      setErr("Ukuran foto maksimal 15 MB.");
+      return;
+    }
+    setErr(null);
+    setCropFile(f);
   }
 
   return (
@@ -163,6 +186,55 @@ export function ProfilePhotoPicker({
                 ? "Foto profil terpilih"
                 : "Unggah foto profil (JPG/PNG/WebP)"}
           </div>
+          {uploading && requireFaceEnrollment && modelState.status === "loading" && (
+            <div style={{ display: "grid", gap: 5, marginTop: 2 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  fontSize: 11,
+                  color: "#0f766e",
+                  fontWeight: 600,
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <Download size={12} style={{ animation: "pulse 1.4s ease-in-out infinite" }} />
+                  Mengunduh model wajah (sekali unduh)
+                </span>
+                <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                  {modelState.percent}%
+                  {modelState.totalBytes > 0
+                    ? ` · ${formatMB(modelState.loadedBytes)}/${formatMB(modelState.totalBytes)}`
+                    : ""}
+                </span>
+              </div>
+              <div
+                role="progressbar"
+                aria-valuenow={modelState.percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                style={{
+                  width: "100%",
+                  height: 6,
+                  borderRadius: 999,
+                  background: "#e2e8f0",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.max(4, modelState.percent)}%`,
+                    height: "100%",
+                    borderRadius: 999,
+                    background: "linear-gradient(90deg, #0d9488 0%, #14b8a6 100%)",
+                    transition: "width 180ms ease-out",
+                  }}
+                />
+              </div>
+            </div>
+          )}
           {faceOk && !uploading && (
             <div style={{ fontSize: 11, color: "#15803d", display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 600 }}>
               <CheckCircle2 size={12} /> Wajah jelas & terverifikasi untuk absensi 1:1
@@ -196,6 +268,23 @@ export function ProfilePhotoPicker({
           {err && <div style={{ fontSize: 11, color: "#dc2626" }}>{err}</div>}
         </div>
       </div>
+
+      {cropFile && (
+        <PhotoCropModal
+          file={cropFile}
+          title="Potong Foto Profil"
+          subtitle={
+            requireFaceEnrollment
+              ? "Geser & perbesar agar wajah berada di tengah lingkaran dan jelas untuk verifikasi."
+              : "Geser & perbesar untuk menyesuaikan foto profil."
+          }
+          onCancel={() => setCropFile(null)}
+          onConfirm={(cropped) => {
+            setCropFile(null);
+            void handleFile(cropped);
+          }}
+        />
+      )}
     </div>
   );
 }
