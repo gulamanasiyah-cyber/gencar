@@ -57,7 +57,12 @@ export function ProfilePhotoPicker({
   const [modelState, setModelState] = useState<FaceModelLoadState>(() => getFaceModelLoadState());
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [faceOk, setFaceOk] = useState(false);
+  const [imgBroken, setImgBroken] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    setImgBroken(false);
+  }, [value]);
 
   useEffect(() => {
     return subscribeFaceModelProgress(setModelState);
@@ -167,10 +172,11 @@ export function ProfilePhotoPicker({
         >
           {uploading ? (
             <Loader2 size={20} style={{ animation: "spin 1s linear infinite" }} />
-          ) : value ? (
+          ) : value && !imgBroken ? (
             <img
               src={value}
               alt="Foto profil"
+              onError={() => setImgBroken(true)}
               style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
             />
           ) : (
@@ -179,12 +185,14 @@ export function ProfilePhotoPicker({
         </div>
 
         <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 4 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: imgBroken ? "#b45309" : "var(--ink)" }}>
             {uploading
               ? stage || "Memproses foto..."
-              : value
-                ? "Foto profil terpilih"
-                : "Unggah foto profil (JPG/PNG/WebP)"}
+              : value && imgBroken
+                ? "Foto lama tidak dapat dimuat — silakan unggah ulang"
+                : value
+                  ? "Foto profil terpilih"
+                  : "Unggah foto profil (JPG/PNG/WebP)"}
           </div>
           {uploading && requireFaceEnrollment && modelState.status === "loading" && (
             <div style={{ display: "grid", gap: 5, marginTop: 2 }}>

@@ -6,6 +6,7 @@ import { getDb } from "../utils/db";
 import { getFeatureFlags } from "../utils/featureFlags";
 import { requireAuth, optionalAuth } from "../middleware/auth";
 import { parseEmbedding, verifyFaceQualityWithKenari } from "../services/faceVerification";
+import { normalizeStoredImageUrl, verifyStoredImageExistsInR2 } from "../utils/imageUrl";
 
 type Env = { DB: D1Database; JWT_SECRET: string; APP_ENCRYPTION_KEY?: string; R2_BUCKET?: R2Bucket; LLM_API_BASE_URL?: string; LLM_API_KEY?: string; LLM_MODEL?: string; [k: string]: unknown };
 const r = new Hono<{ Bindings: Env }>();
@@ -83,18 +84,14 @@ r.post("/upload/presign", requireAuth(), async (c) => {
   const uploadExpiry = Date.now() + 15 * 60 * 1000;
   const uploadToken = await signImageToken(key, uploadExpiry, secret);
 
-  // Expiry 1 hour for first temporary view URL
-  const viewExpiry = Date.now() + 60 * 60 * 1000;
-  const viewToken = await signImageToken(key, viewExpiry, secret);
-
   const directUploadUrl = `/api/upload/direct/${key}?token=${uploadToken}&exp=${uploadExpiry}`;
-  const temporaryViewUrl = `/api/images/${key}?token=${viewToken}&exp=${viewExpiry}`;
+  const permanentViewUrl = `/api/images/${key}`;
 
   return c.json({
     key,
     uploadUrl: directUploadUrl,
     contentType,
-    viewUrl: temporaryViewUrl,
+    viewUrl: permanentViewUrl,
   });
 });
 
@@ -119,14 +116,12 @@ r.post("/upload/presign-invite", async (c) => {
 
   const uploadExpiry = Date.now() + 15 * 60 * 1000;
   const uploadToken = await signImageToken(key, uploadExpiry, secret);
-  const viewExpiry = Date.now() + 60 * 60 * 1000;
-  const viewToken = await signImageToken(key, viewExpiry, secret);
 
   return c.json({
     key,
     uploadUrl: `/api/upload/direct/${key}?token=${uploadToken}&exp=${uploadExpiry}`,
     contentType,
-    viewUrl: `/api/images/${key}?token=${viewToken}&exp=${viewExpiry}`,
+    viewUrl: `/api/images/${key}`,
   });
 });
 
@@ -177,10 +172,7 @@ r.post("/upload", requireAuth(), async (c) => {
   const key = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${filename}`;
   if ((c.env as any).R2_BUCKET) {
     await (c.env as any).R2_BUCKET.put(`uploads/${key}`, await (file as any).arrayBuffer(), { httpMetadata: { contentType: (file as any).type || "application/octet-stream" } });
-    const secret = c.env.JWT_SECRET || "gencar-secret";
-    const exp = Date.now() + 60 * 60 * 1000;
-    const token = await signImageToken(key, exp, secret);
-    return c.json({ url: `/api/images/${key}?token=${token}&exp=${exp}`, key });
+    return c.json({ url: `/api/images/${key}`, key });
   }
   return c.json({ url: key, key });
 });
@@ -198,17 +190,9 @@ r.get("/download", requireAuth(), async (c) => {
   return c.json([]);
 });
 
-// images/[filename] - serve from R2 (signed token required for private view)
+// images/[filename] - serve from R2 (ignore legacy expired ?token= query params)
 r.get("/images/:filename", async (c) => {
   const filename = c.req.param("filename");
-  const token = c.req.query("token");
-  const exp = Number(c.req.query("exp") || "0");
-  const secret = c.env.JWT_SECRET || "gencar-secret";
-
-  if (token) {
-    const valid = await verifyImageToken(filename, exp, token, secret);
-    if (!valid) return c.json({ error: "Link gambar tidak valid atau telah kadaluarsa" }, 403);
-  }
 
   if ((c.env as any).R2_BUCKET) {
     const obj = await (c.env as any).R2_BUCKET.get(`uploads/${filename}`);
@@ -216,7 +200,7 @@ r.get("/images/:filename", async (c) => {
       return new Response(obj.body, {
         headers: {
           "Content-Type": obj.httpMetadata?.contentType || "image/jpeg",
-          "Cache-Control": "private, max-age=3600",
+          "Cache-Control": "public, max-age=86400",
         },
       });
     }
@@ -225,7 +209,7 @@ r.get("/images/:filename", async (c) => {
       return new Response(obj2.body, {
         headers: {
           "Content-Type": obj2.httpMetadata?.contentType || "image/jpeg",
-          "Cache-Control": "private, max-age=3600",
+          "Cache-Control": "public, max-age=86400",
         },
       });
     }
@@ -665,6 +649,18 @@ r.get("/profile", requireAuth(), async (c) => {
         const k: any = await db.query.kelompok.findFirst({ where: eq(kelompok.id, gen.kelompokId) });
         gen.kelompokNama = k?.nama ?? "";
       }
+      if (gen.foto) {
+        const cleanFoto = normalizeStoredImageUrl(gen.foto);
+        const exists = await verifyStoredImageExistsInR2(c.env.R2_BUCKET, cleanFoto);
+        if (!exists) {
+          // File foto di R2 benar-benar hilang -> kosongkan agar member diminta upload ulang
+          await db.update(generus).set({ foto: null, updatedAt: new Date().toISOString() } as any).where(eq(generus.id, gen.id));
+          gen.foto = null;
+        } else if (cleanFoto !== gen.foto) {
+          await db.update(generus).set({ foto: cleanFoto, updatedAt: new Date().toISOString() } as any).where(eq(generus.id, gen.id));
+          gen.foto = cleanFoto;
+        }
+      }
       gen.hasFaceEmbedding = Boolean(gen.faceEmbedding);
       delete gen.faceEmbedding;
     }
@@ -696,7 +692,8 @@ r.put("/profile", requireAuth(), async (c) => {
       }
     }
     if (body.foto !== undefined) {
-      if (body.foto && typeof body.faceImageBase64 === "string" && body.faceImageBase64.trim()) {
+      const normalizedFoto = normalizeStoredImageUrl(body.foto);
+      if (normalizedFoto && typeof body.faceImageBase64 === "string" && body.faceImageBase64.trim()) {
         const quality = await verifyFaceQualityWithKenari(c.env as Record<string, unknown>, body.faceImageBase64);
         if (!quality.ok) {
           return c.json({
@@ -707,7 +704,11 @@ r.put("/profile", requireAuth(), async (c) => {
           }, 400);
         }
       }
-      gUpdate.foto = body.foto;
+      gUpdate.foto = normalizedFoto;
+      if (!normalizedFoto && body.faceEmbedding === undefined) {
+        gUpdate.faceEmbedding = null;
+        gUpdate.faceEnrolledAt = null;
+      }
     }
     if (body.faceEmbedding !== undefined) {
       if (body.faceEmbedding === null) {
@@ -725,12 +726,16 @@ r.put("/profile", requireAuth(), async (c) => {
     if (body.avatarId !== undefined) gUpdate.avatarId = body.avatarId;
     if (body.avatarStyle !== undefined) gUpdate.avatarId = body.avatarStyle;
     // Jika upload custom foto, kosongkan avatarId
-    if (body.foto && !body.avatarId) {
+    if (gUpdate.foto && !body.avatarId) {
       gUpdate.avatarId = null;
     }
     // Jika pilih avatar, kosongkan foto custom
-    if (body.avatarId && !body.foto) {
+    if (body.avatarId && !gUpdate.foto) {
       gUpdate.foto = null;
+      if (body.faceEmbedding === undefined) {
+        gUpdate.faceEmbedding = null;
+        gUpdate.faceEnrolledAt = null;
+      }
     }
     if (body.jenisKelamin !== undefined) {
       gUpdate.jenisKelamin = body.jenisKelamin === "cowok" ? "L" : body.jenisKelamin === "cewek" ? "P" : body.jenisKelamin;

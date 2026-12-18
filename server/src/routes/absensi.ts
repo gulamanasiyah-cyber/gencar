@@ -14,6 +14,7 @@ import {
   verifyFaceQualityWithKenari,
 } from "../services/faceVerification";
 import { getFeatureFlags } from "../utils/featureFlags";
+import { normalizeStoredImageUrl, verifyStoredImageExistsInR2 } from "../utils/imageUrl";
 
 type Env = {
   DB: D1Database;
@@ -80,15 +81,6 @@ async function verifySelfieForAbsensi(
       };
     }
   } else {
-    // Akun lama belum punya embedding: setelah lolos Kenari kualitas wajah, simpan sebagai baseline
-    await db
-      .update(generus)
-      .set({
-        faceEmbedding: JSON.stringify(selfieVec),
-        faceEnrolledAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      } as any)
-      .where(eq(generus.id, resolvedGenerus.id));
     faceDistance = 0;
   }
 
@@ -108,6 +100,42 @@ async function verifySelfieForAbsensi(
         selfieFoto = null;
       }
     }
+  }
+
+  // 4. Hardening & self-healing profil:
+  //    - Auto-enroll faceEmbedding jika akun belum punya embedding / corrupt
+  //    - Cek apakah foto profil di DB kosong atau objek R2-nya hilang -> pulihkan pakai selfie terverifikasi
+  //      (atau kosongkan jika selfie gagal tersimpan agar tidak menyisakan link rusak)
+  const generusPatch: Record<string, unknown> = {};
+  const nowIso = new Date().toISOString();
+  if (!storedVec) {
+    generusPatch.faceEmbedding = JSON.stringify(selfieVec);
+    generusPatch.faceEnrolledAt = nowIso;
+  }
+
+  const rawExistingFoto = typeof resolvedGenerus.foto === "string" ? resolvedGenerus.foto.trim() : "";
+  const cleanExistingFoto = normalizeStoredImageUrl(rawExistingFoto);
+  const existingFotoValid = cleanExistingFoto
+    ? await verifyStoredImageExistsInR2(env.R2_BUCKET, cleanExistingFoto)
+    : false;
+
+  if (!cleanExistingFoto || !existingFotoValid) {
+    if (selfieFoto) {
+      generusPatch.foto = selfieFoto;
+      generusPatch.avatarId = null;
+    } else if (rawExistingFoto) {
+      generusPatch.foto = null;
+    }
+  } else if (cleanExistingFoto !== rawExistingFoto) {
+    generusPatch.foto = cleanExistingFoto;
+  }
+
+  if (Object.keys(generusPatch).length > 0) {
+    generusPatch.updatedAt = nowIso;
+    await db
+      .update(generus)
+      .set(generusPatch as any)
+      .where(eq(generus.id, resolvedGenerus.id));
   }
 
   return {

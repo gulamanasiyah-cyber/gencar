@@ -3,6 +3,7 @@ import { eq, or, like, sql, and, asc, desc, ne } from "drizzle-orm";
 import { desa, kelompok, users, generus, organisasiPengurus, saranMasukan, kegiatan } from "../../../shared/schema";
 import { getDb } from "../utils/db";
 import { requireAuth } from "../middleware/auth";
+import { normalizeStoredImageUrl } from "../utils/imageUrl";
 
 type Env = { DB: D1Database; JWT_SECRET: string; APP_ENCRYPTION_KEY?: string; [k: string]: unknown };
 const r = new Hono<{ Bindings: Env }>();
@@ -334,7 +335,7 @@ r.post("/pengurus", async (c) => {
   if (level != null && level !== "" && !pengurusAllowedLevels(level)) return c.json({ error: "Level tidak valid" }, 400);
   const id = crypto.randomUUID();
   const db = getDb(c.env);
-  await db.insert(organisasiPengurus).values({ id, nama, dapukan, foto: foto || null, level: (level && pengurusAllowedLevels(level) ? level : "bidang") as any, bio: bio || null, kontakWa: kontakWa || null, urutan: urutan !== undefined ? Number(urutan) : 0 } as any);
+  await db.insert(organisasiPengurus).values({ id, nama, dapukan, foto: normalizeStoredImageUrl(foto), level: (level && pengurusAllowedLevels(level) ? level : "bidang") as any, bio: bio || null, kontakWa: kontakWa || null, urutan: urutan !== undefined ? Number(urutan) : 0 } as any);
   return c.json({ success: true, id });
 });
 r.put("/pengurus", async (c) => {
@@ -345,7 +346,7 @@ r.put("/pengurus", async (c) => {
   if (!id || !nama || !dapukan) return c.json({ error: "ID, nama, dan dapukan wajib diisi" }, 400);
   if (level != null && level !== "" && !pengurusAllowedLevels(level)) return c.json({ error: "Level tidak valid" }, 400);
   const db = getDb(c.env);
-  await db.update(organisasiPengurus).set({ nama, dapukan, foto: foto || null, level: (level && pengurusAllowedLevels(level) ? level : "bidang") as any, bio: bio || null, kontakWa: kontakWa || null, urutan: urutan !== undefined ? Number(urutan) : 0, updatedAt: new Date().toISOString() } as any).where(eq(organisasiPengurus.id, id));
+  await db.update(organisasiPengurus).set({ nama, dapukan, foto: normalizeStoredImageUrl(foto), level: (level && pengurusAllowedLevels(level) ? level : "bidang") as any, bio: bio || null, kontakWa: kontakWa || null, urutan: urutan !== undefined ? Number(urutan) : 0, updatedAt: new Date().toISOString() } as any).where(eq(organisasiPengurus.id, id));
   return c.json({ success: true });
 });
 r.delete("/pengurus", async (c) => {

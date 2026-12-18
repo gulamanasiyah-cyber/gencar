@@ -147,34 +147,75 @@ function getTrophyIconPath(id: string): string {
 
 function MemberAvatarCircle({ member, size = 36 }: { member: { nama: string; foto?: string | null; avatarId?: string | null }; size?: number }) {
   const initials = member.nama.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "A";
-  if (member.foto && member.foto.trim()) {
+  const [fotoFailed, setFotoFailed] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setFotoFailed(false);
+  }, [member.foto]);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [member.avatarId]);
+
+  if (member.foto && member.foto.trim() && !fotoFailed) {
     return (
       <img
         src={member.foto}
         alt={member.nama}
-        onError={(e) => {
-          (e.target as HTMLElement).style.display = "none";
-        }}
-        style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover", display: "block" }}
+        onError={() => setFotoFailed(true)}
+        style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover", display: "block", flexShrink: 0 }}
       />
     );
   }
-  if (member.avatarId) {
+  if (member.avatarId && !avatarFailed) {
     const file = member.avatarId.replace(/\.png$/, "") + ".webp";
     return (
       <div style={{ width: size, height: size, borderRadius: "50%", background: "var(--surface-sunken, #f1f5f9)", border: "1px solid var(--line, #e2e8f0)", display: "grid", placeItems: "center", overflow: "hidden", flexShrink: 0 }}>
         <img
           src={`/avatars/${file}`}
           alt={member.nama}
-          onError={(e) => {
-            (e.target as HTMLElement).style.display = "none";
-          }}
+          onError={() => setAvatarFailed(true)}
           style={{ width: "90%", height: "90%", objectFit: "contain", display: "block" }}
         />
       </div>
     );
   }
-  return <div className="avatar" style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.35)) }}>{initials}</div>;
+  return <div className="avatar" style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.35)), flexShrink: 0 }}>{initials}</div>;
+}
+
+function FullAvatarImage({ member }: { member: { nama: string; foto?: string | null; avatarId?: string | null } }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [member.foto, member.avatarId]);
+  const initials = member.nama.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "A";
+  if (member.foto && !failed) {
+    return (
+      <img
+        src={member.foto}
+        alt={member.nama}
+        onError={() => setFailed(true)}
+        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+      />
+    );
+  }
+  if (member.avatarId && !failed) {
+    return (
+      <img
+        src={`/avatars/${member.avatarId.replace(/\.png$/, "")}.webp`}
+        alt={member.nama}
+        onError={() => setFailed(true)}
+        style={{ width: "80%", height: "80%", objectFit: "contain" }}
+      />
+    );
+  }
+  return (
+    <div style={{ display: "grid", placeItems: "center", gap: 6, padding: 16 }}>
+      <div style={{ fontSize: 64, fontWeight: 900, color: "var(--primary)" }}>{initials}</div>
+      {failed && <div className="muted" style={{ fontSize: 12 }}>Foto tidak dapat dimuat</div>}
+    </div>
+  );
 }
 
 function useIsMobile() {
@@ -2580,23 +2621,7 @@ function MemberDetailModal({ member, onClose, onMagicLink, onResetPassword }: { 
             </div>
 
             <div style={{ width: "100%", aspectRatio: "1 / 1", borderRadius: 16, overflow: "hidden", background: "var(--surface-sunken, #f8fafc)", border: "1px solid var(--line)", display: "grid", placeItems: "center", marginBottom: 14 }}>
-              {member.foto ? (
-                <img
-                  src={member.foto}
-                  alt={member.nama}
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                />
-              ) : member.avatarId ? (
-                <img
-                  src={`/avatars/${member.avatarId.replace(/\.png$/, "")}.webp`}
-                  alt={member.nama}
-                  style={{ width: "80%", height: "80%", objectFit: "contain" }}
-                />
-              ) : (
-                <div style={{ fontSize: 64, fontWeight: 900, color: "var(--primary)" }}>
-                  {member.nama.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "A"}
-                </div>
-              )}
+              <FullAvatarImage member={member} />
             </div>
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>

@@ -5,6 +5,7 @@ import { getDb } from "../utils/db";
 import { requireAuth } from "../middleware/auth";
 import { decryptPasswordSymmetric, encryptPasswordSymmetric } from "../services/crypto";
 import { parseJsonStringArray, serializeStringArray } from "../../../shared/dapukan";
+import { normalizeStoredImageUrl } from "../utils/imageUrl";
 
 type Env = { DB: D1Database; JWT_SECRET: string; [k: string]: unknown };
 const r = new Hono<{ Bindings: Env }>();
@@ -380,7 +381,7 @@ r.post("/", async (c) => {
     desaId: desaId ? Number(desaId) : null,
     kelompokId: kelompokId ? Number(kelompokId) : null,
     hobi: hobi ?? null, hobiDetail: hobiDetail ?? null, avatarId: avatarId ?? null,
-    makananMinumanFavorit, suku, foto: foto || null,
+    makananMinumanFavorit, suku, foto: normalizeStoredImageUrl(foto),
     dapukan: serializeStringArray(dapukan),
     createdBy: session.userId, isGenerus: 1,
   } as any);
@@ -567,6 +568,14 @@ async function handleUpdateGenerus(c: any) {
   if (session.role === "admin_kelompok" && session.kelompokId && existing.kelompokId !== session.kelompokId) return c.json({ error: "Forbidden" }, 403);
   const patchData: any = { ...body };
   delete patchData.dapukanList;
+  if (body.foto !== undefined) {
+    const cleanFoto = normalizeStoredImageUrl(body.foto);
+    patchData.foto = cleanFoto;
+    if (!cleanFoto && body.faceEmbedding === undefined) {
+      patchData.faceEmbedding = null;
+      patchData.faceEnrolledAt = null;
+    }
+  }
   if (body.dapukan !== undefined) {
     patchData.dapukan = serializeStringArray(body.dapukan);
   }

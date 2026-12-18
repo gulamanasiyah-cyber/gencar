@@ -7,6 +7,7 @@ import { createToken, setSessionCookie, clearSessionCookie, extractToken, verify
 import { setCsrfCookie } from "../middleware/csrf";
 import { isTokenRevoked } from "../utils/cache";
 import { sanitizeString, detectPromptInjection } from "../utils/sanitize";
+import { normalizeStoredImageUrl, verifyStoredImageExistsInR2 } from "../utils/imageUrl";
 import { z } from "zod";
 
 const loginSchema = z.object({
@@ -31,18 +32,28 @@ const registerSchema = z.object({
   foto: z.string().url().min(1),
 });
 
-type Env = { DB: D1Database; JWT_SECRET: string; APP_ENCRYPTION_KEY?: string; [k: string]: unknown };
+type Env = { DB: D1Database; JWT_SECRET: string; APP_ENCRYPTION_KEY?: string; R2_BUCKET?: R2Bucket; [k: string]: unknown };
 
 const auth = new Hono<{ Bindings: Env }>();
 
-async function resolveGenerusFoto(db: ReturnType<typeof getDb>, user: any): Promise<{ foto: string | null; hasFoto: boolean }> {
+async function resolveGenerusFoto(db: ReturnType<typeof getDb>, env: Env, user: any): Promise<{ foto: string | null; hasFoto: boolean }> {
   if (user?.role !== "generus" || !user?.generusId) {
     return { foto: null, hasFoto: true };
   }
   try {
     const g: any = await db.query.generus.findFirst({ where: and(eq(generus.id, user.generusId), isNull(generus.deletedAt)) });
-    const foto = g?.foto && String(g.foto).trim().length > 0 ? String(g.foto).trim() : null;
-    return { foto, hasFoto: Boolean(foto) };
+    const rawFoto = g?.foto && String(g.foto).trim().length > 0 ? String(g.foto).trim() : null;
+    const cleanFoto = normalizeStoredImageUrl(rawFoto);
+    if (!cleanFoto) return { foto: null, hasFoto: false };
+    const exists = await verifyStoredImageExistsInR2(env.R2_BUCKET, cleanFoto);
+    if (!exists) {
+      await db.update(generus).set({ foto: null, updatedAt: new Date().toISOString() } as any).where(eq(generus.id, g.id));
+      return { foto: null, hasFoto: false };
+    }
+    if (cleanFoto !== rawFoto) {
+      await db.update(generus).set({ foto: cleanFoto, updatedAt: new Date().toISOString() } as any).where(eq(generus.id, g.id));
+    }
+    return { foto: cleanFoto, hasFoto: true };
   } catch {
     return { foto: null, hasFoto: true };
   }
@@ -94,7 +105,7 @@ auth.post("/login", async (c) => {
   if (approvalBlock) return c.json({ error: approvalBlock, pendingApproval: user.approvalStatus === "pending" }, 403);
   const bearer = await setSessionCookie(c, { userId: user.id, email: user.email, name: user.name, role: user.role, desaId: user.desaId, kelompokId: user.kelompokId, generusId: user.generusId } as any, c.env);
   setCsrfCookie(c);
-  const { foto, hasFoto } = await resolveGenerusFoto(db, user);
+  const { foto, hasFoto } = await resolveGenerusFoto(db, c.env, user);
   return c.json({ success: true, user: { id: user.id, name: user.name, email: user.email, role: user.role, desaId: user.desaId, kelompokId: user.kelompokId, generusId: user.generusId, foto, hasFoto }, token: bearer });
 });
 
@@ -151,7 +162,7 @@ auth.post("/google", async (c) => {
     generusId: user.generusId,
   } as any, c.env);
   setCsrfCookie(c);
-  const { foto, hasFoto } = await resolveGenerusFoto(db, user);
+  const { foto, hasFoto } = await resolveGenerusFoto(db, c.env, user);
 
   return c.json({
     success: true,
@@ -188,7 +199,7 @@ auth.post("/register", async (c) => {
   } catch { passwordPlain = null; }
   const flags = await getFeatureFlags(c.env);
   const needsApproval = Boolean(flags.registrationApproval);
-  await db.insert(generus).values({ id: generusId, nomorUnik, nama: name, jenisKelamin: jenisKelamin === "P" ? "P" : "L", kategoriUsia: (kategoriUsia || "Mandiri") as any, kategori: "Generus", namaOrtu, tempatLahir, tanggalLahir, alamat, noTelp, noTelpOrtu, desaId: Number(desaId), kelompokId: Number(kelompokId), isGenerus: 1, foto: foto || null } as any);
+  await db.insert(generus).values({ id: generusId, nomorUnik, nama: name, jenisKelamin: jenisKelamin === "P" ? "P" : "L", kategoriUsia: (kategoriUsia || "Mandiri") as any, kategori: "Generus", namaOrtu, tempatLahir, tanggalLahir, alamat, noTelp, noTelpOrtu, desaId: Number(desaId), kelompokId: Number(kelompokId), isGenerus: 1, foto: normalizeStoredImageUrl(foto) } as any);
   await db.insert(users).values({ id, name, email: email.toLowerCase(), passwordHash, passwordPlain, role: assignedRole, desaId: Number(desaId), kelompokId: Number(kelompokId), generusId, approvalStatus: needsApproval ? "pending" : "approved" } as any);
   return c.json({ success: true, nomorUnik, pendingApproval: needsApproval });
 });
@@ -214,8 +225,25 @@ auth.get("/me", async (c) => {
     if (payload.role === "generus" && user.generusId) {
       const g: any = await db.query.generus.findFirst({ where: and(eq(generus.id, user.generusId), isNull(generus.deletedAt)) });
       if (!g) return c.json({ user: null }, 200);
-      foto = g.foto || null;
-      hasFoto = Boolean(g.foto && String(g.foto).trim().length > 0);
+      const rawFoto = g.foto ? String(g.foto).trim() : null;
+      const cleanFoto = normalizeStoredImageUrl(rawFoto);
+      if (cleanFoto) {
+        const exists = await verifyStoredImageExistsInR2(c.env.R2_BUCKET, cleanFoto);
+        if (!exists) {
+          await db.update(generus).set({ foto: null, updatedAt: new Date().toISOString() } as any).where(eq(generus.id, g.id));
+          foto = null;
+          hasFoto = false;
+        } else {
+          if (cleanFoto !== rawFoto) {
+            await db.update(generus).set({ foto: cleanFoto, updatedAt: new Date().toISOString() } as any).where(eq(generus.id, g.id));
+          }
+          foto = cleanFoto;
+          hasFoto = true;
+        }
+      } else {
+        foto = null;
+        hasFoto = false;
+      }
     }
   } catch {}
   return c.json({ user: { ...payload, foto, hasFoto } });
