@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Select from "./Select";
 import {
   DAPUKAN_PRESETS,
   DAPUKAN_TINGKAT,
@@ -234,63 +235,44 @@ export default function DapukanPicker({
                       }}
                     >
                       {/* Dropdown Dapukan */}
-                      <select
-                        value={row.roleSelect}
-                        onChange={(e) =>
-                          updateRow(row.id, {
-                            roleSelect: e.target.value,
-                            customRole:
-                              e.target.value === CUSTOM_SENTINEL ? row.customRole : "",
-                          })
-                        }
-                        aria-label="Pilih Dapukan"
-                        style={{
-                          flex: "2 1 180px",
-                          minWidth: 160,
-                          padding: inputPadding,
-                          fontSize,
-                          borderRadius: 10,
-                          border: isDup ? "1px solid #ef4444" : "1px solid var(--line)",
-                          background: "#fff",
-                          color: row.roleSelect ? "var(--ink)" : "var(--muted)",
-                        }}
-                      >
-                        <option value="">-- Pilih Dapukan --</option>
-                        {DAPUKAN_PRESETS.map((preset) => (
-                          <option key={preset} value={preset}>
-                            {preset}
-                          </option>
-                        ))}
-                        <option value={CUSTOM_SENTINEL}>Lainnya (ketik manual)...</option>
-                      </select>
+                      <div style={{ flex: "2 1 180px", minWidth: 160 }}>
+                        <Select
+                          value={row.roleSelect}
+                          onChange={(v) =>
+                            updateRow(row.id, {
+                              roleSelect: v,
+                              customRole: v === CUSTOM_SENTINEL ? row.customRole : "",
+                            })
+                          }
+                          ariaLabel="Pilih Dapukan"
+                          placeholder="-- Pilih Dapukan --"
+                          searchable
+                          searchPlaceholder="Cari dapukan..."
+                          options={[
+                            { value: "", label: "-- Pilih Dapukan --" },
+                            ...DAPUKAN_PRESETS.map((preset) => ({ value: preset, label: preset })),
+                            { value: CUSTOM_SENTINEL, label: "Lainnya (ketik manual)..." },
+                          ]}
+                        />
+                      </div>
 
                       {/* Dropdown Tingkat */}
-                      <select
-                        value={row.tingkat}
-                        onChange={(e) =>
-                          updateRow(row.id, {
-                            tingkat: e.target.value as DapukanTingkat | "",
-                          })
-                        }
-                        aria-label="Pilih Tingkat Dapukan"
-                        style={{
-                          flex: "1 1 120px",
-                          minWidth: 115,
-                          padding: inputPadding,
-                          fontSize,
-                          borderRadius: 10,
-                          border: isDup ? "1px solid #ef4444" : "1px solid var(--line)",
-                          background: "#fff",
-                          color: "var(--ink)",
-                        }}
-                      >
-                        {allowAnyTingkat && <option value="">Semua Tingkat</option>}
-                        {DAPUKAN_TINGKAT.map((t) => (
-                          <option key={t} value={t}>
-                            Tingkat {t}
-                          </option>
-                        ))}
-                      </select>
+                      <div style={{ flex: "1 1 120px", minWidth: 115 }}>
+                        <Select
+                          value={row.tingkat}
+                          onChange={(v) =>
+                            updateRow(row.id, {
+                              tingkat: v as DapukanTingkat | "",
+                            })
+                          }
+                          ariaLabel="Pilih Tingkat Dapukan"
+                          searchable={false}
+                          options={[
+                            ...(allowAnyTingkat ? [{ value: "", label: "Semua Tingkat" }] : []),
+                            ...DAPUKAN_TINGKAT.map((t) => ({ value: t, label: `Tingkat ${t}` })),
+                          ]}
+                        />
+                      </div>
 
                       {/* Tombol Hapus Baris */}
                       <button

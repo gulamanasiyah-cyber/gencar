@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Select from "../../components/Select";
 import {
   AlertCircle,
   Bug,
@@ -662,32 +663,28 @@ export default function TicketsPage({ isAdmin }: { isAdmin?: boolean }) {
                     }}
                   >
                     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
                         <span>Status Tiket:</span>
-                        <select
-                          value={draft.status}
-                          onChange={(e) =>
-                            setAdminDrafts((prev) => ({
-                              ...prev,
-                              [item.id]: { ...draft, status: e.target.value as TicketStatus },
-                            }))
-                          }
-                          style={{
-                            padding: "6px 10px",
-                            borderRadius: 8,
-                            border: "1px solid var(--line)",
-                            background: "#fff",
-                            fontSize: 12,
-                            fontWeight: 700,
-                            color: "var(--ink)",
-                          }}
-                        >
-                          <option value="open">Open</option>
-                          <option value="in_progress">Diproses</option>
-                          <option value="resolved">Selesai</option>
-                          <option value="closed">Ditutup</option>
-                        </select>
-                      </label>
+                        <div style={{ minWidth: 145 }}>
+                          <Select
+                            value={draft.status}
+                            onChange={(v) =>
+                              setAdminDrafts((prev) => ({
+                                ...prev,
+                                [item.id]: { ...draft, status: v as TicketStatus },
+                              }))
+                            }
+                            ariaLabel="Status Tiket"
+                            searchable={false}
+                            options={[
+                              { value: "open", label: "Open" },
+                              { value: "in_progress", label: "Diproses" },
+                              { value: "resolved", label: "Selesai" },
+                              { value: "closed", label: "Ditutup" },
+                            ]}
+                          />
+                        </div>
+                      </div>
 
                       <button
                         type="button"

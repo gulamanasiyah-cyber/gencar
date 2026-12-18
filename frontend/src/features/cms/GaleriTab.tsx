@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { Check, Eye, Pencil as IcoEdit, Play, Plus, RotateCcw, Trash2 as IcoTrash, X } from "lucide-react";
 import { apiFetch } from "../../lib/api";
+import Select from "../../components/Select";
 import AdminModal from "../../components/admin/Modal";
 import SearchInput from "../../components/admin/SearchInput";
 import ImageUploadInput from "../../components/admin/ImageUploadInput";
@@ -289,15 +290,17 @@ function GaleriSingleFotoModal({
           <div className="form-grid-3">
             <div className="field">
               <label>Tipe Item</label>
-              <select
+              <Select
                 value={f.type}
-                onChange={(e) => setF({ ...f, type: e.target.value as any })}
-                className="filter-input"
-              >
-                <option value="photo">Foto</option>
-                <option value="reel">Reel / Video</option>
-                <option value="quote">Quote Card</option>
-              </select>
+                onChange={(v) => setF({ ...f, type: v as any })}
+                ariaLabel="Tipe Item"
+                searchable={false}
+                options={[
+                  { value: "photo", label: "Foto" },
+                  { value: "reel", label: "Reel / Video" },
+                  { value: "quote", label: "Quote Card" },
+                ]}
+              />
             </div>
 
             <div className="field">
@@ -312,30 +315,34 @@ function GaleriSingleFotoModal({
 
             <div className="field">
               <label>Rasio Foto</label>
-              <select
+              <Select
                 value={f.aspectRatio}
-                onChange={(e) => setF({ ...f, aspectRatio: e.target.value as any })}
-                className="filter-input"
-              >
-                <option value="portrait">Portrait (4:5)</option>
-                <option value="landscape">Landscape (16:10)</option>
-                <option value="square">Square (1:1)</option>
-                <option value="tall">Tall (9:16)</option>
-              </select>
+                onChange={(v) => setF({ ...f, aspectRatio: v as any })}
+                ariaLabel="Rasio Foto"
+                searchable={false}
+                options={[
+                  { value: "portrait", label: "Portrait (4:5)" },
+                  { value: "landscape", label: "Landscape (16:10)" },
+                  { value: "square", label: "Square (1:1)" },
+                  { value: "tall", label: "Tall (9:16)" },
+                ]}
+              />
             </div>
           </div>
 
           <div className="field">
             <label>Status</label>
-            <select
+            <Select
               value={f.status}
-              onChange={(e) => setF({ ...f, status: e.target.value as any })}
-              className="filter-input"
-            >
-              {role === "admin_daerah" && <option value="published">Published (Tayang)</option>}
-              <option value="pending_review">Pending Review</option>
-              <option value="draft">Draft (Tersimpan)</option>
-            </select>
+              onChange={(v) => setF({ ...f, status: v as any })}
+              ariaLabel="Status galeri"
+              searchable={false}
+              options={[
+                ...(role === "admin_daerah" ? [{ value: "published", label: "Published (Tayang)" }] : []),
+                { value: "pending_review", label: "Pending Review" },
+                { value: "draft", label: "Draft (Tersimpan)" },
+              ]}
+            />
           </div>
 
           {f.type !== "quote" ? (

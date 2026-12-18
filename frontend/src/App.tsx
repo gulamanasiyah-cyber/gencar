@@ -6894,9 +6894,14 @@ function EditWilayahModal({
         {target.kind === "kelompok" && (
           <div className="field">
             <label>Desa Induk</label>
-            <select value={desaId} onChange={(e) => setDesaId(e.target.value)} required>
-              {desas.map((d) => <option key={d.id} value={d.id}>{d.nama}</option>)}
-            </select>
+            <Select
+              value={desaId}
+              onChange={setDesaId}
+              options={desas.map((d) => ({ value: d.id, label: d.nama }))}
+              ariaLabel="Desa Induk"
+              searchable={desas.length >= 6}
+              searchPlaceholder="Cari desa..."
+            />
           </div>
         )}
         {err && <div className="error">{err}</div>}

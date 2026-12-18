@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import Select from "../../components/Select";
 import {
   Users,
   MessageCircle,
@@ -865,15 +866,19 @@ export default function MemberKomunitasPage({ me }: { me: MemberIdentity }) {
                 style={{ ...INPUT_STYLE, height: 40, paddingLeft: 36 }}
               />
             </div>
-            <select
-              value={kenalanTipe}
-              onChange={(e) => setKenalanTipe(e.target.value)}
-              style={{ ...INPUT_STYLE, width: "auto", minWidth: 140, height: 40 }}
-            >
-              <option value="semua">Semua Warga</option>
-              <option value="perantauan">Perantauan</option>
-              <option value="pribumi">Pribumi</option>
-            </select>
+            <div style={{ minWidth: 155 }}>
+              <Select
+                value={kenalanTipe}
+                onChange={setKenalanTipe}
+                ariaLabel="Filter tipe warga"
+                searchable={false}
+                options={[
+                  { value: "semua", label: "Semua Warga" },
+                  { value: "perantauan", label: "Perantauan" },
+                  { value: "pribumi", label: "Pribumi" },
+                ]}
+              />
+            </div>
           </div>
 
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -1061,11 +1066,13 @@ export default function MemberKomunitasPage({ me }: { me: MemberIdentity }) {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div>
                 <label style={LABEL_STYLE}>Kategori *</label>
-                <select style={INPUT_STYLE} value={aKat} onChange={(e) => setAKat(e.target.value)}>
-                  {AJAK_KATEGORI.map((k) => (
-                    <option key={k.value} value={k.value}>{k.label}</option>
-                  ))}
-                </select>
+                <Select
+                  value={aKat}
+                  onChange={setAKat}
+                  ariaLabel="Kategori ajakan"
+                  searchable={false}
+                  options={AJAK_KATEGORI.map((k) => ({ value: k.value, label: k.label }))}
+                />
               </div>
               <div>
                 <label style={LABEL_STYLE}>Kuota Peserta (termasuk kamu) *</label>

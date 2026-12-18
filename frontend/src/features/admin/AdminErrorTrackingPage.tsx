@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import Select from "../../components/Select";
 import {
   AlertTriangle,
   Bug,
@@ -201,16 +202,19 @@ export default function AdminErrorTrackingPage() {
           ))}
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <select
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value as any)}
-            className="input"
-            style={{ width: "auto", minWidth: 130, padding: "7px 10px", fontSize: 12.5 }}
-          >
-            <option value="all">Semua Sumber</option>
-            <option value="frontend">Frontend (Browser)</option>
-            <option value="backend">Backend (Worker)</option>
-          </select>
+          <div style={{ minWidth: 170 }}>
+            <Select
+              value={sourceFilter}
+              onChange={(v) => setSourceFilter(v as any)}
+              ariaLabel="Filter sumber error"
+              searchable={false}
+              options={[
+                { value: "all", label: "Semua Sumber" },
+                { value: "frontend", label: "Frontend (Browser)" },
+                { value: "backend", label: "Backend (Worker)" },
+              ]}
+            />
+          </div>
           <SearchInput value={query} onChange={setQuery} placeholder="Cari pesan / route / user..." />
         </div>
       </div>

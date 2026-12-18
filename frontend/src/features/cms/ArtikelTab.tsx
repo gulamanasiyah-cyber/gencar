@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, CalendarDays, Check, ExternalLink, Pencil as IcoEdit, Plus, Save, Share2, Trash2 as IcoTrash, User2, X } from "lucide-react";
 import { apiFetch } from "../../lib/api";
+import Select from "../../components/Select";
 import SearchInput from "../../components/admin/SearchInput";
 import ImageUploadInput from "../../components/admin/ImageUploadInput";
 import RichTextEditor from "../../components/admin/RichTextEditor";
@@ -315,14 +316,16 @@ function ArtikelEditorPage({
 
               <div className="field">
                 <label>Status</label>
-                <select
+                <Select
                   value={f.status}
-                  onChange={(e) => setF({ ...f, status: e.target.value })}
-                  className="filter-input"
-                >
-                  {role === "admin_daerah" && <option value="published">Published (Tayang)</option>}
-                  <option value="pending">Pending / Draft</option>
-                </select>
+                  onChange={(v) => setF({ ...f, status: v })}
+                  ariaLabel="Status artikel"
+                  searchable={false}
+                  options={[
+                    ...(role === "admin_daerah" ? [{ value: "published", label: "Published (Tayang)" }] : []),
+                    { value: "pending", label: "Pending / Draft" },
+                  ]}
+                />
               </div>
             </div>
 

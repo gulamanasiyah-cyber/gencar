@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
+import Select from "../../components/Select";
 import {
   Briefcase,
   Plus,
@@ -1176,23 +1177,13 @@ export default function MemberLowonganPanel({ mode = "member" }: { mode?: "membe
                   <label style={{ display: "block", fontSize: 12, fontWeight: 700, marginBottom: 4, color: "var(--ink)" }}>
                     Tipe Pekerjaan *
                   </label>
-                  <select
+                  <Select
                     value={formData.tipe}
-                    onChange={(e) => setFormData({ ...formData, tipe: e.target.value as LowonganTipe })}
-                    style={{
-                      width: "100%",
-                      padding: "8px 10px",
-                      fontSize: 13,
-                      borderRadius: 8,
-                      border: formErrors.tipe ? "1px solid #ef4444" : "1px solid var(--line)",
-                      background: "#fff",
-                      outline: "none",
-                    }}
-                  >
-                    {TIPE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => setFormData({ ...formData, tipe: v as LowonganTipe })}
+                    ariaLabel="Tipe Pekerjaan"
+                    searchable={false}
+                    options={TIPE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+                  />
                 </div>
 
                 <div>

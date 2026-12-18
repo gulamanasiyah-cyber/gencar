@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import Select from "../../components/Select";
 import {
   Store,
   Search,
@@ -861,15 +862,13 @@ export default function MemberLapakPanel({ mode = "member" }: { mode?: "member" 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div>
                 <label style={FIELD_LABEL_STYLE}>Kategori *</label>
-                <select
-                  style={FIELD_INPUT_STYLE}
+                <Select
                   value={formKategori}
-                  onChange={(e) => setFormKategori(e.target.value as LapakKategori)}
-                >
-                  {KATEGORI_LIST.map((k) => (
-                    <option key={k.value} value={k.value}>{k.label}</option>
-                  ))}
-                </select>
+                  onChange={(v) => setFormKategori(v as LapakKategori)}
+                  ariaLabel="Kategori lapak"
+                  searchable={KATEGORI_LIST.length >= 8}
+                  options={KATEGORI_LIST.map((k) => ({ value: k.value, label: k.label }))}
+                />
               </div>
               <div>
                 <label style={FIELD_LABEL_STYLE}>Kisaran Harga (Opsional)</label>

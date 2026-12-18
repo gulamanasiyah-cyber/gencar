@@ -21,6 +21,7 @@ import {
   Keyboard,
 } from "lucide-react";
 import PageHeader from "../../components/admin/PageHeader";
+import Select from "../../components/Select";
 import { apiFetch, unwrapList } from "../../lib/api";
 
 type KegiatanItem = {
@@ -139,6 +140,9 @@ export default function AdminAbsensiPage({
   const [kegiatanList, setKegiatanList] = useState<KegiatanItem[]>([]);
   const [loadingKeg, setLoadingKeg] = useState(true);
   const [selectedId, setSelectedId] = useState<string>(initialKegiatanId || "");
+  const [kegTimeFilter, setKegTimeFilter] = useState<"semua" | "hari_ini" | "mendatang" | "selesai">("semua");
+  const [kegDesaFilter, setKegDesaFilter] = useState<string>("semua");
+  const [kegQuery, setKegQuery] = useState<string>("");
   const [tab, setTab] = useState<"scan" | "manual" | "rekap">("scan");
 
   // Data absensi + peserta wajib untuk kegiatan terpilih
@@ -183,6 +187,68 @@ export default function AdminAbsensiPage({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const today = useMemo(() => todayWib(), []);
+
+  const kegCounts = useMemo(() => {
+    let hariIni = 0;
+    let mendatang = 0;
+    let selesai = 0;
+    for (const k of kegiatanList) {
+      const endTgl = k.tanggalSelesai || k.tanggal;
+      if (k.tanggal <= today && endTgl >= today) hariIni++;
+      else if (k.tanggal > today) mendatang++;
+      else selesai++;
+    }
+    return { semua: kegiatanList.length, hariIni, mendatang, selesai };
+  }, [kegiatanList, today]);
+
+  const kegDesaOptions = useMemo(() => {
+    const names = Array.from(
+      new Set(kegiatanList.map((k) => k.desaNama).filter((n): n is string => Boolean(n && n.trim()))),
+    ).sort((a, b) => a.localeCompare(b));
+    return [
+      { value: "semua", label: "Semua Desa" },
+      ...names.map((n) => ({ value: n, label: n })),
+    ];
+  }, [kegiatanList]);
+
+  const filteredKegiatanList = useMemo(() => {
+    const q = kegQuery.trim().toLowerCase();
+    return kegiatanList.filter((k) => {
+      const endTgl = k.tanggalSelesai || k.tanggal;
+      if (kegTimeFilter === "hari_ini" && !(k.tanggal <= today && endTgl >= today)) return false;
+      if (kegTimeFilter === "mendatang" && !(k.tanggal > today)) return false;
+      if (kegTimeFilter === "selesai" && !(endTgl < today)) return false;
+      if (kegDesaFilter !== "semua" && k.desaNama !== kegDesaFilter) return false;
+      if (q) {
+        const hay = `${k.judul} ${k.tanggal} ${k.lokasi || ""} ${k.desaNama || ""} ${k.kelompokNama || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [kegiatanList, kegTimeFilter, kegDesaFilter, kegQuery, today]);
+
+  const kegiatanSelectOptions = useMemo(
+    () =>
+      filteredKegiatanList.map((k) => {
+        const endTgl = k.tanggalSelesai || k.tanggal;
+        const tag = k.tanggal <= today && endTgl >= today ? "[Hari Ini] " : k.tanggal > today ? "[Mendatang] " : "";
+        return {
+          value: k.id,
+          label: `${tag}${k.judul} (${k.tanggal})`,
+          keywords: `${k.judul} ${k.tanggal} ${k.lokasi || ""} ${k.desaNama || ""} ${k.kelompokNama || ""}`,
+        };
+      }),
+    [filteredKegiatanList, today],
+  );
+
+  // Sync selectedId jika filter menyaring keluar kegiatan yang sedang dipilih
+  useEffect(() => {
+    if (loadingKeg) return;
+    if (filteredKegiatanList.length === 0) return;
+    if (!filteredKegiatanList.some((k) => k.id === selectedId)) {
+      setSelectedId(filteredKegiatanList[0]!.id);
+    }
+  }, [filteredKegiatanList, selectedId, loadingKeg]);
 
   // 1. Load daftar kegiatan
   useEffect(() => {
@@ -551,41 +617,94 @@ export default function AdminAbsensiPage({
 
       {/* Card Pilih Kegiatan */}
       <div className="card" style={{ padding: 16, display: "grid", gap: 12 }}>
-        <div style={{ display: "grid", gap: 6 }}>
-          <label htmlFor="absensi-kegiatan-select" style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)" }}>
-            Pilih Kegiatan
-          </label>
+        <div style={{ display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <label htmlFor="absensi-kegiatan-select" style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)" }}>
+              Pilih Kegiatan ({filteredKegiatanList.length}/{kegiatanList.length})
+            </label>
+            {!loadingKeg && kegiatanList.length > 0 && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {(
+                  [
+                    ["semua", `Semua (${kegCounts.semua})`],
+                    ["hari_ini", `Hari Ini (${kegCounts.hariIni})`],
+                    ["mendatang", `Mendatang (${kegCounts.mendatang})`],
+                    ["selesai", `Selesai (${kegCounts.selesai})`],
+                  ] as const
+                ).map(([key, lbl]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`chip ${kegTimeFilter === key ? "active" : ""}`}
+                    onClick={() => setKegTimeFilter(key)}
+                    style={{ fontSize: 12, padding: "5px 10px" }}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {!loadingKeg && kegiatanList.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <div className="search" style={{ flex: "1 1 220px", padding: "8px 12px" }}>
+                <Search size={14} style={{ color: "var(--muted)", flexShrink: 0 }} />
+                <input
+                  type="text"
+                  value={kegQuery}
+                  onChange={(e) => setKegQuery(e.target.value)}
+                  placeholder="Cari nama kegiatan, tanggal, atau lokasi…"
+                  aria-label="Cari kegiatan"
+                  style={{ width: "100%", border: "none", background: "transparent", outline: "none", fontSize: 13 }}
+                />
+              </div>
+              {kegDesaOptions.length > 2 && (
+                <Select
+                  value={kegDesaFilter}
+                  onChange={setKegDesaFilter}
+                  options={kegDesaOptions}
+                  ariaLabel="Filter desa kegiatan"
+                  searchable={kegDesaOptions.length >= 6}
+                  searchPlaceholder="Cari desa…"
+                  className="min-w-[160px]"
+                />
+              )}
+              {(kegTimeFilter !== "semua" || kegDesaFilter !== "semua" || kegQuery.trim() !== "") && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    setKegTimeFilter("semua");
+                    setKegDesaFilter("semua");
+                    setKegQuery("");
+                  }}
+                >
+                  Reset Filter
+                </button>
+              )}
+            </div>
+          )}
+
           {loadingKeg ? (
             <div className="muted" style={{ fontSize: 13 }}>Memuat daftar kegiatan…</div>
           ) : kegiatanList.length === 0 ? (
             <div className="muted" style={{ fontSize: 13 }}>Belum ada kegiatan yang tersedia.</div>
+          ) : filteredKegiatanList.length === 0 ? (
+            <div className="muted" style={{ fontSize: 13 }}>
+              Tidak ada kegiatan yang cocok dengan filter saat ini.
+            </div>
           ) : (
-            <select
+            <Select
               id="absensi-kegiatan-select"
               value={selectedId}
-              onChange={(e) => setSelectedId(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "10px 12px",
-                borderRadius: 10,
-                border: "1px solid var(--line, #cbd5e1)",
-                background: "#fff",
-                fontSize: 14,
-                fontWeight: 600,
-                color: "var(--ink)",
-              }}
-            >
-              {kegiatanList.map((k) => {
-                const endTgl = k.tanggalSelesai || k.tanggal;
-                const tag = k.tanggal <= today && endTgl >= today ? "[Hari Ini] " : k.tanggal > today ? "[Mendatang] " : "";
-                return (
-                  <option key={k.id} value={k.id}>
-                    {tag}
-                    {k.judul} ({k.tanggal})
-                  </option>
-                );
-              })}
-            </select>
+              onChange={setSelectedId}
+              options={kegiatanSelectOptions}
+              ariaLabel="Pilih Kegiatan"
+              searchable
+              searchPlaceholder="Cari kegiatan, tanggal, lokasi…"
+              emptyText="Kegiatan tidak ditemukan"
+            />
           )}
         </div>
 

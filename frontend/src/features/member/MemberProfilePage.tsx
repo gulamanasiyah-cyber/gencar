@@ -1,4 +1,5 @@
 import { useRef, useMemo, useState, useEffect } from "react";
+import Select from "../../components/Select";
 import { MapPin, Phone, GraduationCap, Home, Download, Heart, X, Check, Pencil, Volleyball, Plane, Palette, Music, ChefHat, Laptop, BookOpen, Gamepad2, Sparkles, Send, Clock3, AlertCircle, LogOut, CreditCard } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 import { toPng } from "html-to-image";
@@ -594,38 +595,40 @@ function AjukanPerubahan({
             }
             if ((f as any).type === "select-desa") {
               return (
-                <label key={f.key} style={{ display: "grid", gap: 4, textAlign: "left" }}>
+                <div key={f.key} style={{ display: "grid", gap: 4, textAlign: "left" }}>
                   <span style={{ fontSize: 11, fontWeight: 800, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>{f.label}</span>
-                  <select
+                  <Select
                     value={fields[f.key] ?? ""}
-                    onChange={(e) => setField(f.key, e.target.value)}
-                    style={{ width: "100%", padding: "9px 11px", borderRadius: 10, border: "1.5px solid var(--line)", fontSize: 13, background: "#fff" }}
-                  >
-                    <option value="">{f.placeholder || "Pilih desa"} — kosong = tidak ubah</option>
-                    {(wilayahOpts?.desa ?? []).map((d) => (
-                      <option key={d.id} value={String(d.id)}>{d.nama}</option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={(v) => setField(f.key, v)}
+                    ariaLabel={f.label}
+                    searchable
+                    searchPlaceholder="Cari desa..."
+                    options={[
+                      { value: "", label: `${f.placeholder || "Pilih desa"} — kosong = tidak ubah` },
+                      ...(wilayahOpts?.desa ?? []).map((d) => ({ value: String(d.id), label: d.nama })),
+                    ]}
+                  />
+                </div>
               );
             }
             if ((f as any).type === "select-kelompok") {
               const desaIdSel = fields["desaId"] ? Number(fields["desaId"]) : null;
               const opts = (wilayahOpts?.kelompok ?? []).filter((k) => (desaIdSel ? k.desaId === desaIdSel : true));
               return (
-                <label key={f.key} style={{ display: "grid", gap: 4, textAlign: "left" }}>
+                <div key={f.key} style={{ display: "grid", gap: 4, textAlign: "left" }}>
                   <span style={{ fontSize: 11, fontWeight: 800, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: "0.04em" }}>{f.label}</span>
-                  <select
+                  <Select
                     value={fields[f.key] ?? ""}
-                    onChange={(e) => setField(f.key, e.target.value)}
-                    style={{ width: "100%", padding: "9px 11px", borderRadius: 10, border: "1.5px solid var(--line)", fontSize: 13, background: "#fff" }}
-                  >
-                    <option value="">{f.placeholder || "Pilih kelompok"} — kosong = tidak ubah</option>
-                    {opts.map((k) => (
-                      <option key={k.id} value={String(k.id)}>{k.nama}</option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={(v) => setField(f.key, v)}
+                    ariaLabel={f.label}
+                    searchable
+                    searchPlaceholder="Cari kelompok..."
+                    options={[
+                      { value: "", label: `${f.placeholder || "Pilih kelompok"} — kosong = tidak ubah` },
+                      ...opts.map((k) => ({ value: String(k.id), label: k.nama })),
+                    ]}
+                  />
+                </div>
               );
             }
             if ((f as any).type === "pekerjaan") {

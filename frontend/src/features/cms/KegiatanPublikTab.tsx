@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, CalendarDays, Check, Eye, MapPin, Pencil as IcoEdit, Plus, Save, Share2, Timer, Trash2 as IcoTrash, X } from "lucide-react";
 import { apiFetch } from "../../lib/api";
+import Select from "../../components/Select";
 import SearchInput from "../../components/admin/SearchInput";
 import ImageUploadInput from "../../components/admin/ImageUploadInput";
 import RichTextEditor from "../../components/admin/RichTextEditor";
@@ -327,15 +328,17 @@ function KegiatanPublikEditorPage({
 
               <div className="field">
                 <label>Status Publikasi</label>
-                <select
+                <Select
                   value={f.status}
-                  onChange={(e) => setF({ ...f, status: e.target.value })}
-                  className="filter-input"
-                >
-                  {role === "admin_daerah" && <option value="published">Published (Tayang)</option>}
-                  <option value="pending_review">Pending Review</option>
-                  <option value="draft">Draft (Tersimpan)</option>
-                </select>
+                  onChange={(v) => setF({ ...f, status: v })}
+                  ariaLabel="Status Publikasi"
+                  searchable={false}
+                  options={[
+                    ...(role === "admin_daerah" ? [{ value: "published", label: "Published (Tayang)" }] : []),
+                    { value: "pending_review", label: "Pending Review" },
+                    { value: "draft", label: "Draft (Tersimpan)" },
+                  ]}
+                />
               </div>
             </div>
 

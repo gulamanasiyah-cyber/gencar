@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import Select from "../../components/Select";
 import {
   Users,
   Plus,
@@ -418,22 +419,30 @@ export default function AdminKomunitasPage({ role }: { role?: string }) {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div>
                 <label style={LABEL_STYLE}>Kategori *</label>
-                <select style={INPUT_STYLE} value={kategori} onChange={(e) => setKategori(e.target.value)}>
-                  {GRUP_KATEGORI.map((k) => (
-                    <option key={k.value} value={k.value}>{k.label}</option>
-                  ))}
-                </select>
+                <Select
+                  value={kategori}
+                  onChange={setKategori}
+                  ariaLabel="Kategori"
+                  searchable={false}
+                  options={GRUP_KATEGORI.map((k) => ({ value: k.value, label: k.label }))}
+                />
               </div>
               <div>
                 <label style={LABEL_STYLE}>Tag Hobi (Rekomendasi Otomatis)</label>
-                <select style={INPUT_STYLE} value={hobiTag} onChange={(e) => setHobiTag(e.target.value)}>
-                  <option value="">— Tidak ditautkan —</option>
-                  {HOBBY_KEYS.map((h) => (
-                    <option key={h} value={h}>
-                      {(HOBBY_META as Record<string, { label: string }>)[h]?.label || h}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  value={hobiTag}
+                  onChange={setHobiTag}
+                  ariaLabel="Tag Hobi"
+                  searchable
+                  searchPlaceholder="Cari hobi..."
+                  options={[
+                    { value: "", label: "— Tidak ditautkan —" },
+                    ...HOBBY_KEYS.map((h) => ({
+                      value: h,
+                      label: (HOBBY_META as Record<string, { label: string }>)[h]?.label || h,
+                    })),
+                  ]}
+                />
               </div>
             </div>
 
