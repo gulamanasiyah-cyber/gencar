@@ -1,0 +1,26 @@
+{
+  "name": "Gencar — Muda-Mudi Cengkareng",
+  "short_name": "Gencar",
+  "description": "Aplikasi kegiatan, presensi, komunitas, dan informasi Muda-Mudi Cengkareng.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#1b0f0a",
+  "theme_color": "#1b0f0a",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

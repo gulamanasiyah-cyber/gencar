@@ -16,6 +16,19 @@ import RegisterPage from './routes/auth/RegisterPage.tsx'
 import { AuthProvider } from './lib/auth.tsx'
 import { FeatureFlagsProvider } from './lib/featureFlags.tsx'
 import { RequireAuth } from './lib/RequireAuth.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary.tsx'
+import { PwaInstallBanner } from './components/PwaInstallBanner.tsx'
+import { initGlobalErrorTracking } from './lib/errorTracker.ts'
+
+initGlobalErrorTracking()
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // ignore SW registration failure
+    })
+  })
+}
 
 const router = createBrowserRouter([
   {
@@ -45,10 +58,13 @@ const router = createBrowserRouter([
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AuthProvider>
-      <FeatureFlagsProvider>
-        <RouterProvider router={router} />
-      </FeatureFlagsProvider>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <FeatureFlagsProvider>
+          <RouterProvider router={router} />
+          <PwaInstallBanner />
+        </FeatureFlagsProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   </StrictMode>,
 )

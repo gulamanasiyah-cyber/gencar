@@ -48,6 +48,7 @@ const CSRF_SKIP_EXACT = new Set([
   "/api/auth/magic/generate",
   "/api/auth/magic/verify",
   "/api/auth/magic/set-password",
+  "/api/errors/report",
 ]);
 
 function shouldSkipCsrf(path: string, method: string): boolean {

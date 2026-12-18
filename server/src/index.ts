@@ -25,6 +25,7 @@ import kegiatanFotoRoutes from "./routes/kegiatanFoto";
 import ticketsRoutes from "./routes/tickets";
 import fcmRoutes from "./routes/fcm";
 import popupsRoutes from "./routes/popups";
+import errorsRoutes, { recordAppError } from "./routes/errors";
 import { uaBlock, rateLimitAuth, bodyLimit, hideDbErrors } from "./middleware/security";
 import { requireCsrf } from "./middleware/csrf";
 
@@ -61,8 +62,26 @@ app.use("/*", bodyLimit());
 app.use("/*", requireCsrf());
 
 app.onError((err, c) => {
-  const msg = err instanceof Error ? err.stack || err.message : String(err);
-  console.error("[onError]", msg);
+  const stack = err instanceof Error ? err.stack || err.message : String(err);
+  const message = err instanceof Error ? err.message : String(err);
+  console.error("[onError]", stack);
+  try {
+    const p = recordAppError(c.env, {
+      source: "backend",
+      level: "error",
+      message: message || "Unhandled server error",
+      stack,
+      route: c.req.path,
+      httpMethod: c.req.method,
+      statusCode: 500,
+      userAgent: c.req.header("user-agent") || null,
+    });
+    if (c.executionCtx && typeof c.executionCtx.waitUntil === "function") {
+      c.executionCtx.waitUntil(p);
+    }
+  } catch {
+    // never fail error response
+  }
   // Return JSON even for DELETE — ensure 500 body is readable
   try {
     return c.json({ error: "Terjadi kesalahan pada server" }, 500);
@@ -98,6 +117,7 @@ app.route("/api/komunitas", komunitasRoutes);
 app.route("/api/tickets", ticketsRoutes);
 app.route("/api/fcm", fcmRoutes);
 app.route("/api/popups", popupsRoutes);
+app.route("/api/errors", errorsRoutes);
 // misc hosts /api/scanner, /api/sholat, /api/upload, /api/download, /api/images, /api/dashboard/stats, /api/settings, /api/profile, /api/webhook
 app.route("/api", miscRoutes);
 

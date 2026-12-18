@@ -747,3 +747,34 @@ export const modalPopupViews = sqliteTable("modal_popup_views", {
 export type ModalPopup = typeof modalPopups.$inferSelect;
 export type NewModalPopup = typeof modalPopups.$inferInsert;
 export type ModalPopupView = typeof modalPopupViews.$inferSelect;
+
+// ── Error Tracking (Frontend & Backend runtime errors, khusus dashboard Admin Daerah) ──
+export const appErrors = sqliteTable("app_errors", {
+  id: text("id").primaryKey(),
+  fingerprint: text("fingerprint").notNull(),
+  source: text("source", { enum: ["frontend", "backend"] }).notNull(),
+  level: text("level", { enum: ["error", "warning", "fatal"] }).default("error").notNull(),
+  message: text("message").notNull(),
+  stack: text("stack"),
+  route: text("route"),
+  httpMethod: text("http_method"),
+  statusCode: integer("status_code"),
+  userId: text("user_id"),
+  userRole: text("user_role"),
+  userName: text("user_name"),
+  userAgent: text("user_agent"),
+  metaJson: text("meta_json"),
+  occurrences: integer("occurrences").default(1).notNull(),
+  status: text("status", { enum: ["open", "resolved", "ignored"] }).default("open").notNull(),
+  resolvedBy: text("resolved_by"),
+  resolvedAt: text("resolved_at"),
+  firstSeenAt: text("first_seen_at").default(sql`(datetime('now'))`).notNull(),
+  lastSeenAt: text("last_seen_at").default(sql`(datetime('now'))`).notNull(),
+}, (table) => ({
+  fingerprintStatusIdx: index("app_errors_fingerprint_status_idx").on(table.fingerprint, table.status),
+  statusLastSeenIdx: index("app_errors_status_last_seen_idx").on(table.status, table.lastSeenAt),
+  sourceLastSeenIdx: index("app_errors_source_last_seen_idx").on(table.source, table.lastSeenAt),
+}));
+
+export type AppErrorRecord = typeof appErrors.$inferSelect;
+export type NewAppErrorRecord = typeof appErrors.$inferInsert;
