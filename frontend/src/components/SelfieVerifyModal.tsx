@@ -349,6 +349,27 @@ export function SelfieVerifyModal({
           Absensi wajib menggunakan <strong>kamera langsung</strong> (tidak bisa dari galeri). Ikuti instruksi singkat di bawah, selfie akan diambil otomatis.
         </p>
 
+        {/* Keterangan privasi: foto absensi tidak disimpan */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "8px 11px",
+            borderRadius: 11,
+            background: "#f8fafc",
+            border: "1px solid #cbd5e1",
+            color: "#334155",
+            fontSize: 11.5,
+            lineHeight: 1.45,
+          }}
+        >
+          <ShieldCheck size={15} color="#0f766e" style={{ flexShrink: 0 }} />
+          <span>
+            <strong>Foto tidak disimpan:</strong> selfie absensi hanya diproses sementara untuk verifikasi wajah dan langsung dibuang setelah cocok.
+          </span>
+        </div>
+
         {/* Banner instruksi liveness */}
         {cameraReady && !previewUrl && !displayError && (
           <div

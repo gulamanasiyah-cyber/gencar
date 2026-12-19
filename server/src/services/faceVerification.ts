@@ -8,6 +8,7 @@ export type FaceQualityResult = {
   menghadapDepan: number | null;
   bukanLayar: number | null;
   reason?: string;
+  reasonCodes?: string[];
 };
 
 export const FACE_EMBEDDING_DIM = 128;
@@ -173,57 +174,45 @@ export async function verifyFaceQualityWithKenari(
       bukanLayar: readNoul("bukan_layar"),
     };
 
+    const reasons: string[] = [];
+    const reasonCodes: string[] = [];
+
     if (scores.bukanLayar !== null && scores.bukanLayar < FACE_REAL_MIN_SCORE) {
-      return {
-        ok: false,
-        configured: true,
-        ...scores,
-        reason:
-          "Foto terdeteksi bukan foto wajah asli (layar/cetakan/kartun/ilustrasi). Gunakan foto wajah asli kamu.",
-      };
+      reasonCodes.push("not_real_face");
+      reasons.push("Foto terdeteksi bukan foto wajah asli (layar/cetakan/kartun/ilustrasi).");
     }
 
     if (scores.jarakIdeal !== null && scores.jarakIdeal < FACE_DISTANCE_MIN_SCORE) {
-      return {
-        ok: false,
-        configured: true,
-        ...scores,
-        reason:
-          "Wajah terlalu jauh/kecil atau terpotong di tepi foto. Gunakan foto close-up agar seluruh wajah (dahi sampai dagu) terlihat jelas.",
-      };
+      reasonCodes.push("too_far");
+      reasons.push("Wajah terlalu jauh/kecil atau terpotong di tepi foto.");
     }
 
     if (scores.wajahJelas !== null && scores.wajahJelas < FACE_QUALITY_MIN_SCORE) {
-      return {
-        ok: false,
-        configured: true,
-        ...scores,
-        reason:
-          "Wajah kurang terlihat jelas. Lepas masker/topi/kacamata hitam dan pastikan wajah tidak tertutup.",
-      };
+      reasonCodes.push("accessory_or_occluded");
+      reasons.push("Wajah kurang jelas atau tertutup aksesoris (masker/topi/kacamata hitam).");
     }
 
     if (scores.pencahayaanTajam !== null && scores.pencahayaanTajam < FACE_LIGHTING_MIN_SCORE) {
-      return {
-        ok: false,
-        configured: true,
-        ...scores,
-        reason:
-          "Foto terlalu buram/blur atau pencahayaan terlalu gelap. Gunakan foto yang tajam dan terang di area wajah.",
-      };
+      reasonCodes.push("too_dark");
+      reasons.push("Foto terlalu gelap/backlight atau buram (blur).");
     }
 
     if (scores.menghadapDepan !== null && scores.menghadapDepan < FACE_POSE_MIN_SCORE) {
+      reasonCodes.push("tilted");
+      reasons.push("Posisi wajah terlalu miring/menyamping (tidak menghadap lurus ke kamera).");
+    }
+
+    if (reasons.length > 0) {
       return {
         ok: false,
         configured: true,
         ...scores,
-        reason:
-          "Posisi wajah terlalu miring atau menyamping. Gunakan foto yang menghadap lurus ke depan kamera.",
+        reason: reasons.join(" "),
+        reasonCodes,
       };
     }
 
-    return { ok: true, configured: true, ...scores };
+    return { ok: true, configured: true, ...scores, reasonCodes: [] };
   } catch {
     return { ok: true, configured: true, skipped: true, ...emptyScores };
   } finally {

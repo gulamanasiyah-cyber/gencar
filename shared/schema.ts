@@ -778,3 +778,29 @@ export const appErrors = sqliteTable("app_errors", {
 
 export type AppErrorRecord = typeof appErrors.$inferSelect;
 export type NewAppErrorRecord = typeof appErrors.$inferInsert;
+
+// ── Audit Kualitas Foto Profil & Tanda Wajib Upload Ulang (Face Vector Backfill) ──
+export const facePhotoReviews = sqliteTable("face_photo_reviews", {
+  id: text("id").primaryKey(),
+  generusId: text("generus_id").notNull().references(() => generus.id, { onDelete: "cascade" }),
+  fotoUrl: text("foto_url"),
+  status: text("status", { enum: ["ok", "needs_reupload"] }).default("needs_reupload").notNull(),
+  mustReupload: integer("must_reupload").default(1).notNull(),
+  reason: text("reason"),
+  reasonCodes: text("reason_codes"), // JSON string array e.g. ["too_far","too_dark","accessory_or_occluded"]
+  wajahJelas: real("wajah_jelas"),
+  jarakIdeal: real("jarak_ideal"),
+  pencahayaanTajam: real("pencahayaan_tajam"),
+  menghadapDepan: real("menghadap_depan"),
+  bukanLayar: real("bukan_layar"),
+  checkedBy: text("checked_by"),
+  checkedAt: text("checked_at").default(sql`(datetime('now'))`).notNull(),
+  resolvedAt: text("resolved_at"),
+  updatedAt: text("updated_at").default(sql`(datetime('now'))`).notNull(),
+}, (table) => ({
+  generusUniqueIdx: uniqueIndex("face_photo_reviews_generus_unique_idx").on(table.generusId),
+  statusIdx: index("face_photo_reviews_status_idx").on(table.mustReupload, table.status, table.updatedAt),
+}));
+
+export type FacePhotoReview = typeof facePhotoReviews.$inferSelect;
+export type NewFacePhotoReview = typeof facePhotoReviews.$inferInsert;

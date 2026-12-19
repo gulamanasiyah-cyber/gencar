@@ -37,10 +37,11 @@ export default function MemberShell({
   const [fotoSaved, setFotoSaved] = useState(false);
 
   const hasOwnFoto = Boolean(String(me.foto ?? "").trim());
+  const flaggedReupload = Boolean(me.facePhotoReview?.mustReupload);
   const needsMandatoryFoto =
     user?.role === "generus" &&
     !fotoSaved &&
-    (Boolean(me.id) ? !hasOwnFoto : user?.hasFoto === false);
+    (flaggedReupload || (Boolean(me.id) ? !hasOwnFoto : user?.hasFoto === false));
 
   useEffect(() => {
     setFotoSaved(false);
@@ -252,13 +253,31 @@ export default function MemberShell({
               </div>
               <div>
                 <h3 id="mandatory-foto-title" style={{ margin: 0, fontSize: 17, fontWeight: 900 }}>
-                  Wajib Upload Foto Profil
+                  {flaggedReupload ? "Wajib Upload Ulang Foto Profil" : "Wajib Upload Foto Profil"}
                 </h3>
                 <p className="muted" style={{ margin: "4px 0 0", fontSize: 12.5, lineHeight: 1.5 }}>
-                  Kamu belum mengatur foto profil sendiri. Unggah foto profilmu dulu agar identitas terverifikasi saat absensi dan kegiatan.
+                  {flaggedReupload
+                    ? "Foto profil kamu sebelumnya belum memenuhi syarat verifikasi wajah untuk absensi. Unggah foto baru yang jelas agar akunmu aktif kembali."
+                    : "Kamu belum mengatur foto profil sendiri. Unggah foto profilmu dulu agar identitas terverifikasi saat absensi dan kegiatan."}
                 </p>
               </div>
             </div>
+
+            {flaggedReupload && me.facePhotoReview?.reason && (
+              <div
+                style={{
+                  fontSize: 12,
+                  color: "#92400e",
+                  background: "#fffbeb",
+                  border: "1px solid #fcd34d",
+                  borderRadius: 10,
+                  padding: "9px 11px",
+                  lineHeight: 1.5,
+                }}
+              >
+                <strong>Alasan perlu upload ulang:</strong> {me.facePhotoReview.reason}
+              </div>
+            )}
 
             <ProfilePhotoPicker
               value={mandatoryFoto}

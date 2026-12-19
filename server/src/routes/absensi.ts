@@ -10,7 +10,6 @@ import {
   FACE_MATCH_MAX_DISTANCE,
   euclideanDistance,
   parseEmbedding,
-  stripDataUrlPrefix,
   verifyFaceQualityWithKenari,
 } from "../services/faceVerification";
 import { getFeatureFlags } from "../utils/featureFlags";
@@ -27,13 +26,6 @@ type Env = {
 };
 const r = new Hono<{ Bindings: Env }>();
 r.use("/*", requireAuth());
-
-function base64ToUint8Array(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
 
 async function verifySelfieForAbsensi(
   env: Env,
@@ -84,28 +76,13 @@ async function verifySelfieForAbsensi(
     faceDistance = 0;
   }
 
-  // 3. Simpan foto selfie ke R2 jika tersedia
-  let selfieFoto: string | null = null;
-  if (env.R2_BUCKET) {
-    const parsedImg = stripDataUrlPrefix(rawSelfie);
-    if (parsedImg) {
-      const ext = parsedImg.format === "png" ? "png" : "jpg";
-      const key = `selfie-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
-      try {
-        await env.R2_BUCKET.put(`uploads/${key}`, base64ToUint8Array(parsedImg.base64), {
-          httpMetadata: { contentType: ext === "png" ? "image/png" : "image/jpeg" },
-        });
-        selfieFoto = `/api/images/${key}`;
-      } catch {
-        selfieFoto = null;
-      }
-    }
-  }
+  // 3. Privasi absensi: foto selfie absensi TIDAK disimpan ke R2 maupun database
+  //    (hanya diproses sementara di memori untuk cek kualitas & pencocokan vektor 1:1).
+  const selfieFoto: string | null = null;
 
-  // 4. Hardening & self-healing profil:
-  //    - Auto-enroll faceEmbedding jika akun belum punya embedding / corrupt
-  //    - Cek apakah foto profil di DB kosong atau objek R2-nya hilang -> pulihkan pakai selfie terverifikasi
-  //      (atau kosongkan jika selfie gagal tersimpan agar tidak menyisakan link rusak)
+  // 4. Hardening profil:
+  //    - Auto-enroll faceEmbedding jika akun lama belum punya embedding / corrupt
+  //    - Cek apakah link foto profil di DB masih valid di R2
   const generusPatch: Record<string, unknown> = {};
   const nowIso = new Date().toISOString();
   if (!storedVec) {
@@ -120,10 +97,7 @@ async function verifySelfieForAbsensi(
     : false;
 
   if (!cleanExistingFoto || !existingFotoValid) {
-    if (selfieFoto) {
-      generusPatch.foto = selfieFoto;
-      generusPatch.avatarId = null;
-    } else if (rawExistingFoto) {
+    if (rawExistingFoto) {
       generusPatch.foto = null;
     }
   } else if (cleanExistingFoto !== rawExistingFoto) {

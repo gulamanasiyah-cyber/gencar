@@ -62,6 +62,7 @@ import {
   MoreHorizontal as IcoMore,
   BellRing as IcoBellRing,
   ScanLine as IcoScanLine,
+  ScanFace as IcoScanFace,
   Bug as IcoBug,
 } from "lucide-react";
 import MapPickerModal from "./components/MapPickerModal";
@@ -73,6 +74,7 @@ import TicketsPage from "./features/tickets/TicketsPage";
 import AdminPopupsPage from "./features/admin/AdminPopupsPage";
 import AdminAbsensiPage from "./features/admin/AdminAbsensiPage";
 import AdminErrorTrackingPage from "./features/admin/AdminErrorTrackingPage";
+import AdminFaceAuditPage from "./features/admin/AdminFaceAuditPage";
 import { parseJsonStringArray } from "../../shared/dapukan";
 import AdminModal from "./components/admin/Modal";
 import KpiCard from "./components/admin/KpiCard";
@@ -1000,6 +1002,7 @@ function AdminShell({
     { key: "anggota", label: "Anggota", icon: <IcoUsers /> },
     { key: "kegiatan", label: "Kegiatan", icon: <IcoCalendar /> },
     { key: "absensi", label: "Absensi", icon: <IcoScanLine /> },
+    { key: "face-audit", label: "Audit Foto Wajah", icon: <IcoScanFace /> },
     { key: "pengajuan", label: "Pengajuan", icon: <IcoFileCheck />, badge: pendingCount },
     { key: "pengumuman", label: "Pengumuman", icon: <IcoMegaphone /> },
     ...(role === "admin_daerah" ? [{ key: "popups", label: "Modal Popup", icon: <IcoBellRing /> }] : []),
@@ -1025,6 +1028,7 @@ function AdminShell({
 
   const mobileMoreItems = [
     { key: "absensi", label: "Absensi", desc: "Scan QR & absen manual", icon: <IcoScanLine size={20} /> },
+    { key: "face-audit", label: "Audit Foto Wajah", desc: "Cek vektor & wajib upload ulang", icon: <IcoScanFace size={20} /> },
     { key: "pengumuman", label: "Pengumuman", desc: "Info resmi & polling", icon: <IcoMegaphone size={20} /> },
     ...(role === "admin_daerah" ? [{ key: "popups", label: "Modal Popup", desc: "Popup admin & member", icon: <IcoBellRing size={20} /> }] : []),
     ...(role === "admin_daerah" ? [{ key: "errors", label: "Monitoring Error", desc: "Log error frontend & server", icon: <IcoBug size={20} /> }] : []),
@@ -1039,7 +1043,7 @@ function AdminShell({
     { key: "statistik", label: "Statistik", desc: "Data & grafik muda-mudi", icon: <IcoBarChart size={20} /> },
   ];
 
-  const moreNavKeys = ["absensi", "pengumuman", "popups", "errors", "komunitas", "loker", "lapak", "users", "wilayah", "pengaturan", "qr", "tickets", "statistik"];
+  const moreNavKeys = ["absensi", "face-audit", "pengumuman", "popups", "errors", "komunitas", "loker", "lapak", "users", "wilayah", "pengaturan", "qr", "tickets", "statistik"];
   const isMoreActive = moreNavKeys.includes(page);
 
   return (
@@ -7289,6 +7293,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         hobi: generus.hobi ?? null,
         hobiDetail: generus.hobiDetail ?? null,
         hobiUpdatedAt: generus.hobiUpdatedAt ?? null,
+        facePhotoReview: generus.facePhotoReview ?? null,
       };
       setMe(mapped);
       // Load stats
@@ -7330,7 +7335,8 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
 
   const memberNeedsFoto =
     user?.role === "generus" &&
-    (Boolean(me?.id) ? !String(me?.foto ?? "").trim() : user?.hasFoto === false);
+    (Boolean(me?.facePhotoReview?.mustReupload) ||
+      (Boolean(me?.id) ? !String(me?.foto ?? "").trim() : user?.hasFoto === false));
 
   if (initialMode === "member") {
     const fallbackMe: MemberIdentity = me ?? { id: "", nama: "Memuat…", desa: "", kelompok: "", pendidikan: "", pekerjaan: null, noTelp: "", kategoriMudaMudi: "pribumi", asalDaerah: null, domisiliAnak: "", domisiliOrtu: null, isOrtuSama: true, status: "aktif" };
@@ -7343,7 +7349,9 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         me={fallbackMe}
         onExit={async () => { await logout(); navigate("/login", { replace: true }); }}
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
-        onFotoUpdated={(fotoUrl) => setMe((prev) => (prev ? { ...prev, foto: fotoUrl } : prev))}
+        onFotoUpdated={(fotoUrl) =>
+          setMe((prev) => (prev ? { ...prev, foto: fotoUrl, facePhotoReview: null } : prev))
+        }
       >
         {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} pauseTour={memberNeedsFoto} />}
         {memberPage === "komunitas" && features.komunitas && <MemberKomunitasPage me={fallbackMe} />}
@@ -7366,7 +7374,9 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
         me={fallbackMe}
         onExit={async () => { await logout(); navigate("/login", { replace: true }); }}
         onLogout={async () => { await logout(); navigate("/login", { replace: true }); }}
-        onFotoUpdated={(fotoUrl) => setMe((prev) => (prev ? { ...prev, foto: fotoUrl } : prev))}
+        onFotoUpdated={(fotoUrl) =>
+          setMe((prev) => (prev ? { ...prev, foto: fotoUrl, facePhotoReview: null } : prev))
+        }
       >
         {memberPage === "beranda" && <MemberHomePage me={fallbackMe} kegiatanList={memberKegiatanList} go={setMemberPage} pauseTour={memberNeedsFoto} />}
         {memberPage === "komunitas" && features.komunitas && <MemberKomunitasPage me={fallbackMe} />}
@@ -7393,6 +7403,7 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
           />
         )}
         {effectivePage === "absensi" && <AdminAbsensiPage role={role} initialKegiatanId={absensiTargetKegiatanId} />}
+        {effectivePage === "face-audit" && <AdminFaceAuditPage />}
         {effectivePage === "pengajuan" && <ProfileRequestsPage />}
         {effectivePage === "pengumuman" && <AdminPengumumanPage role={role} />}
         {effectivePage === "popups" && role === "admin_daerah" && <AdminPopupsPage />}

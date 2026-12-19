@@ -26,6 +26,7 @@ import ticketsRoutes from "./routes/tickets";
 import fcmRoutes from "./routes/fcm";
 import popupsRoutes from "./routes/popups";
 import errorsRoutes, { recordAppError } from "./routes/errors";
+import faceAuditRoutes from "./routes/faceAudit";
 import { uaBlock, rateLimitAuth, bodyLimit, hideDbErrors } from "./middleware/security";
 import { requireCsrf } from "./middleware/csrf";
 
@@ -118,6 +119,7 @@ app.route("/api/tickets", ticketsRoutes);
 app.route("/api/fcm", fcmRoutes);
 app.route("/api/popups", popupsRoutes);
 app.route("/api/errors", errorsRoutes);
+app.route("/api/face-audit", faceAuditRoutes);
 // misc hosts /api/scanner, /api/sholat, /api/upload, /api/download, /api/images, /api/dashboard/stats, /api/settings, /api/profile, /api/webhook
 app.route("/api", miscRoutes);
 

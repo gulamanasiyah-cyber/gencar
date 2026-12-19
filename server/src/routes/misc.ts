@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { eq, and, sql, isNull } from "drizzle-orm";
-import { settings, generus, kegiatan, absensi, users, fcmTokens, desa, kelompok } from "../../../shared/schema";
+import { settings, generus, kegiatan, absensi, users, fcmTokens, desa, kelompok, facePhotoReviews } from "../../../shared/schema";
 import { FEATURE_FLAGS_SETTING_KEY, type FeatureFlags } from "../../../shared/featureFlags";
 import { getDb } from "../utils/db";
 import { getFeatureFlags } from "../utils/featureFlags";
@@ -663,6 +663,23 @@ r.get("/profile", requireAuth(), async (c) => {
       }
       gen.hasFaceEmbedding = Boolean(gen.faceEmbedding);
       delete gen.faceEmbedding;
+      try {
+        const rv: any = await db.query.facePhotoReviews.findFirst({ where: eq(facePhotoReviews.generusId, gen.id) });
+        if (rv && Number(rv.mustReupload) === 1) {
+          let codes: string[] = [];
+          try { codes = rv.reasonCodes ? JSON.parse(rv.reasonCodes) : []; } catch {}
+          gen.facePhotoReview = {
+            mustReupload: true,
+            reason: rv.reason ?? "Foto profil perlu diunggah ulang agar wajah terlihat jelas.",
+            reasonCodes: Array.isArray(codes) ? codes : [],
+            checkedAt: rv.checkedAt ?? null,
+          };
+        } else {
+          gen.facePhotoReview = null;
+        }
+      } catch {
+        gen.facePhotoReview = null;
+      }
     }
   }
   return c.json({ user, generus: gen });
@@ -761,6 +778,24 @@ r.put("/profile", requireAuth(), async (c) => {
     if (Object.keys(gUpdate).length > 0) {
       gUpdate.updatedAt = new Date().toISOString();
       await db.update(generus).set(gUpdate).where(eq(generus.id, user.generusId));
+      // Jika member baru saja menyimpan foto + faceEmbedding yang valid, otomatis bersihkan tanda wajib upload ulang
+      if (typeof gUpdate.faceEmbedding === "string" && gUpdate.faceEmbedding.length > 0) {
+        try {
+          const nowIso = new Date().toISOString();
+          await db
+            .update(facePhotoReviews)
+            .set({
+              fotoUrl: gUpdate.foto ?? undefined,
+              status: "ok",
+              mustReupload: 0,
+              reason: null,
+              reasonCodes: null,
+              resolvedAt: nowIso,
+              updatedAt: nowIso,
+            } as any)
+            .where(eq(facePhotoReviews.generusId, user.generusId));
+        } catch {}
+      }
     }
   }
   if (body.password) {

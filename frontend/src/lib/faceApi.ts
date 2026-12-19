@@ -380,3 +380,145 @@ export async function extractSingleFace(
     detectionScore: Number(best.detection.score.toFixed(3)),
   };
 }
+
+export type PhotoAuditClientResult =
+  | {
+      ok: true;
+      embedding: number[];
+      imageBase64: string;
+      detectionScore: number;
+    }
+  | {
+      ok: false;
+      reason: string;
+      reasonCodes: string[];
+    };
+
+/**
+ * Audit foto profil yang sudah ada (dari URL) sebelum membuat vektor 128-d:
+ * memeriksa keterbacaan file, keberadaan wajah, jumlah wajah, jarak (terlalu jauh/terpotong),
+ * arah hadap, dan kecerahan area wajah.
+ */
+export async function auditExistingPhotoUrl(photoUrl: string): Promise<PhotoAuditClientResult> {
+  const faceapi = await loadFaceApi();
+
+  let blob: Blob;
+  try {
+    const res = await fetch(photoUrl, { credentials: "include" });
+    if (!res.ok) {
+      return {
+        ok: false,
+        reason: "File foto profil tidak dapat dimuat atau sudah rusak. Harap upload ulang.",
+        reasonCodes: ["file_missing"],
+      };
+    }
+    blob = await res.blob();
+  } catch {
+    return {
+      ok: false,
+      reason: "Gagal mengambil file foto profil dari server. Harap upload ulang.",
+      reasonCodes: ["file_missing"],
+    };
+  }
+
+  const file = new File([blob], "existing-profile.jpg", { type: blob.type || "image/jpeg" });
+  let canvas: HTMLCanvasElement;
+  let dataUrl: string;
+  try {
+    const rendered = await renderToCanvas(file, 512);
+    canvas = rendered.canvas;
+    dataUrl = rendered.dataUrl;
+  } catch {
+    return {
+      ok: false,
+      reason: "Format foto rusak atau tidak bisa dibaca. Harap upload ulang foto profil.",
+      reasonCodes: ["file_missing"],
+    };
+  }
+
+  const detections = await faceapi
+    .detectAllFaces(canvas, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.42 }))
+    .withFaceLandmarks(true)
+    .withFaceDescriptors();
+
+  if (!detections || detections.length === 0) {
+    return {
+      ok: false,
+      reason: "Wajah tidak terlihat/tidak terdeteksi di foto (terlalu jauh, gelap, buram, atau tertutup aksesoris).",
+      reasonCodes: ["no_face"],
+    };
+  }
+
+  if (detections.length > 1) {
+    return {
+      ok: false,
+      reason: `Terdeteksi ${detections.length} wajah di dalam foto. Gunakan foto profil sendiri (hanya 1 wajah).`,
+      reasonCodes: ["multiple_faces"],
+    };
+  }
+
+  const best = detections[0];
+  const box = best.detection.box;
+  const minSide = Math.min(canvas.width, canvas.height);
+  const reasons: string[] = [];
+  const reasonCodes: string[] = [];
+
+  if (box.width < 75 || box.width / Math.max(minSide, 1) < 0.16) {
+    reasonCodes.push("too_far");
+    reasons.push("Wajah terlalu jauh/kecil di foto.");
+  }
+
+  if (
+    box.x < -12 ||
+    box.y < -12 ||
+    box.x + box.width > canvas.width + 12 ||
+    box.y + box.height > canvas.height + 12
+  ) {
+    reasonCodes.push("cropped");
+    reasons.push("Wajah terlalu dekat atau terpotong di tepi foto.");
+  }
+
+  const pts = best.landmarks.positions;
+  const jawWidth = Math.max(pts[16].x - pts[0].x, 1);
+  const yawRatio = (pts[30].x - pts[0].x) / jawWidth;
+  if (yawRatio < 0.28 || yawRatio > 0.72) {
+    reasonCodes.push("tilted");
+    reasons.push("Posisi wajah terlalu miring/menyamping.");
+  }
+
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const sx = Math.max(0, Math.floor(box.x));
+    const sy = Math.max(0, Math.floor(box.y));
+    const sw = Math.max(1, Math.min(canvas.width - sx, Math.floor(box.width)));
+    const sh = Math.max(1, Math.min(canvas.height - sy, Math.floor(box.height)));
+    const imgData = ctx.getImageData(sx, sy, sw, sh).data;
+    let lumaSum = 0;
+    let samples = 0;
+    for (let i = 0; i < imgData.length; i += 16) {
+      lumaSum += 0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2];
+      samples++;
+    }
+    const avgLuma = samples > 0 ? lumaSum / samples : 128;
+    if (avgLuma < 42) {
+      reasonCodes.push("too_dark");
+      reasons.push("Pencahayaan di area wajah terlalu gelap.");
+    }
+  }
+
+  if (reasons.length > 0) {
+    return {
+      ok: false,
+      reason: reasons.join(" "),
+      reasonCodes,
+    };
+  }
+
+  const embedding = Array.from(best.descriptor).map((v) => Number(v.toFixed(6)));
+  return {
+    ok: true,
+    embedding,
+    imageBase64: dataUrl,
+    detectionScore: Number(best.detection.score.toFixed(3)),
+  };
+}

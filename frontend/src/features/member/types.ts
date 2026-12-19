@@ -34,6 +34,13 @@ export type MemberIdentity = {
   hobiDetail?: string | null;
   /** Timestamp terakhir kali hobi diubah */
   hobiUpdatedAt?: string | null;
+  /** Hasil audit kualitas foto profil (wajib upload ulang jika mustReupload = true) */
+  facePhotoReview?: {
+    mustReupload: boolean;
+    reason: string | null;
+    reasonCodes?: string[];
+    checkedAt?: string | null;
+  } | null;
 };
 
 export type MemberKehadiran = {
