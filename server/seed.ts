@@ -4,9 +4,14 @@ import path from "node:path";
 import bcrypt from "bcryptjs";
 
 const isRemote = process.argv.includes("--remote");
+const envIdx = process.argv.indexOf("--env");
+const targetEnv = envIdx !== -1 ? process.argv[envIdx + 1] : undefined;
+const isStaging = targetEnv === "staging";
+const dbName = isStaging ? "gencar-db-staging" : "gencar-db";
 const envFlag = isRemote ? "--remote" : "--local";
+const wranglerEnvFlag = targetEnv ? `--env ${targetEnv}` : "";
 
-console.log(`🌱 Seeding database (${isRemote ? "REMOTE" : "LOCAL"})...`);
+console.log(`🌱 Seeding database ${dbName} (${isRemote ? "REMOTE" : "LOCAL"}${targetEnv ? ` / ${targetEnv}` : ""})...`);
 
 const adminPasswordHash = bcrypt.hashSync("admin123", 10);
 const generusPasswordHash = bcrypt.hashSync("generus123", 10);
@@ -89,8 +94,9 @@ const tempSqlPath = path.resolve(process.cwd(), ".seed-temp.sql");
 
 try {
   fs.writeFileSync(tempSqlPath, sqlContent, "utf-8");
-  execSync(`npx wrangler d1 execute gencar-db ${envFlag} --file "${tempSqlPath}"`, {
-    stdio: "inherit",
+  execSync(`npx wrangler d1 execute ${dbName} ${envFlag} ${wranglerEnvFlag} --file "${tempSqlPath}"`, {
+    stdio: ["ignore", "inherit", "inherit"],
+    env: { ...process.env, CI: "true" },
   });
   console.log("\n✅ Seeding database sukses!");
   console.log("\nAkun tersimpan:");
@@ -102,6 +108,7 @@ try {
   console.log("-----------------------------------------");
 } catch (err) {
   console.error("❌ Gagal seeding:", (err as any)?.message);
+  process.exit(1);
 } finally {
   if (fs.existsSync(tempSqlPath)) {
     fs.unlinkSync(tempSqlPath);

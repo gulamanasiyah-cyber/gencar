@@ -11,10 +11,16 @@
     "build": "npm run build --prefix frontend",
     "build:frontend": "npm run build --prefix frontend",
     "deploy": "npm run build --prefix frontend && wrangler deploy",
+    "postdeploy": "node scripts/post-deploy.mjs",
+    "deploy:staging": "npm run build --prefix frontend && wrangler deploy --env staging",
+    "postdeploy:staging": "node scripts/post-deploy.mjs --env staging",
     "lint": "npm run lint --prefix frontend",
     "db:push": "drizzle-kit push",
+    "db:migrate:remote": "wrangler d1 migrations apply gencar-db --remote",
+    "db:migrate:staging": "wrangler d1 migrations apply gencar-db-staging --remote --env staging",
     "db:seed": "node --import tsx/esm server/seed.ts",
     "db:seed:remote": "node --import tsx/esm server/seed.ts --remote",
+    "db:seed:staging": "node --import tsx/esm server/seed.ts --remote --env staging",
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {

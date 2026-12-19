@@ -62,7 +62,6 @@ import {
   MoreHorizontal as IcoMore,
   BellRing as IcoBellRing,
   ScanLine as IcoScanLine,
-  ScanFace as IcoScanFace,
   Bug as IcoBug,
 } from "lucide-react";
 import MapPickerModal from "./components/MapPickerModal";
@@ -83,7 +82,7 @@ import SearchInput from "./components/admin/SearchInput";
 import { apiFetch, unwrapList } from "./lib/api";
 import { useAuth } from "./lib/auth";
 import { useFeatureFlags } from "./lib/featureFlags";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAdminPageTour } from "./lib/tours/useAdminPageTour";
 import { computeAchievements, RARITY_META, HOBBY_META, parseHobiDetail, type HobbyKey } from "./features/member/types";
 
@@ -1002,7 +1001,6 @@ function AdminShell({
     { key: "anggota", label: "Anggota", icon: <IcoUsers /> },
     { key: "kegiatan", label: "Kegiatan", icon: <IcoCalendar /> },
     { key: "absensi", label: "Absensi", icon: <IcoScanLine /> },
-    { key: "face-audit", label: "Audit Foto Wajah", icon: <IcoScanFace /> },
     { key: "pengajuan", label: "Pengajuan", icon: <IcoFileCheck />, badge: pendingCount },
     { key: "pengumuman", label: "Pengumuman", icon: <IcoMegaphone /> },
     ...(role === "admin_daerah" ? [{ key: "popups", label: "Modal Popup", icon: <IcoBellRing /> }] : []),
@@ -1028,7 +1026,6 @@ function AdminShell({
 
   const mobileMoreItems = [
     { key: "absensi", label: "Absensi", desc: "Scan QR & absen manual", icon: <IcoScanLine size={20} /> },
-    { key: "face-audit", label: "Audit Foto Wajah", desc: "Cek vektor & wajib upload ulang", icon: <IcoScanFace size={20} /> },
     { key: "pengumuman", label: "Pengumuman", desc: "Info resmi & polling", icon: <IcoMegaphone size={20} /> },
     ...(role === "admin_daerah" ? [{ key: "popups", label: "Modal Popup", desc: "Popup admin & member", icon: <IcoBellRing size={20} /> }] : []),
     ...(role === "admin_daerah" ? [{ key: "errors", label: "Monitoring Error", desc: "Log error frontend & server", icon: <IcoBug size={20} /> }] : []),
@@ -1043,7 +1040,7 @@ function AdminShell({
     { key: "statistik", label: "Statistik", desc: "Data & grafik muda-mudi", icon: <IcoBarChart size={20} /> },
   ];
 
-  const moreNavKeys = ["absensi", "face-audit", "pengumuman", "popups", "errors", "komunitas", "loker", "lapak", "users", "wilayah", "pengaturan", "qr", "tickets", "statistik"];
+  const moreNavKeys = ["absensi", "pengumuman", "popups", "errors", "komunitas", "loker", "lapak", "users", "wilayah", "pengaturan", "qr", "tickets", "statistik"];
   const isMoreActive = moreNavKeys.includes(page);
 
   return (
@@ -7199,10 +7196,28 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
   const { user, logout } = useAuth();
   const { features } = useFeatureFlags();
   const navigate = useNavigate();
+  const location = useLocation();
   const role: AdminRole = (user?.role as AdminRole | undefined) ?? "admin_kelompok";
   const [_mode, _setMode] = useState<"admin" | "member">(initialMode ?? "member");
   void _mode; void _setMode;
-  const [page, setPage] = useState("anggota");
+  const isFaceAuditPath = (pathname: string) => /^\/admin\/face-audit(?:\/|$)/.test(pathname);
+  const [page, setPageState] = useState(() => (isFaceAuditPath(location.pathname) ? "face-audit" : "anggota"));
+  const setPage = (next: string) => {
+    setPageState(next);
+    if (next === "face-audit") {
+      if (!isFaceAuditPath(location.pathname)) navigate("/admin/face-audit");
+    } else if (isFaceAuditPath(location.pathname)) {
+      navigate("/admin");
+    }
+  };
+
+  useEffect(() => {
+    if (isFaceAuditPath(location.pathname)) {
+      setPageState("face-audit");
+    } else if (location.pathname === "/admin" || location.pathname === "/admin/") {
+      setPageState((prev) => (prev === "face-audit" ? "anggota" : prev));
+    }
+  }, [location.pathname]);
   const [absensiTargetKegiatanId, setAbsensiTargetKegiatanId] = useState<string | null>(null);
   const [memberPage, setMemberPage] = useState<MemberPageKey>("beranda");
   const [me, setMe] = useState<MemberIdentity | null>(null);
