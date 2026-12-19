@@ -258,6 +258,7 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
 
       {detail && (
         <Modal
+          confirmOnClose
           onClose={() => setDetail(null)}
           title={`Detail Pendaftaran — ${detail.name}`}
         >

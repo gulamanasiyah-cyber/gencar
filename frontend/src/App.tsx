@@ -75,7 +75,26 @@ import AdminAbsensiPage from "./features/admin/AdminAbsensiPage";
 import AdminErrorTrackingPage from "./features/admin/AdminErrorTrackingPage";
 import AdminFaceAuditPage from "./features/admin/AdminFaceAuditPage";
 import { parseJsonStringArray } from "../../shared/dapukan";
-import AdminModal from "./components/admin/Modal";
+import AdminModal, { useModalRequestClose } from "./components/admin/Modal";
+
+function ModalCancelButton({
+  onClose,
+  label = "Batal",
+  style,
+  disabled,
+}: {
+  onClose: () => void;
+  label?: string;
+  style?: React.CSSProperties;
+  disabled?: boolean;
+}) {
+  const requestClose = useModalRequestClose(onClose);
+  return (
+    <button type="button" className="btn btn-ghost" style={style} disabled={disabled} onClick={requestClose}>
+      {label}
+    </button>
+  );
+}
 import KpiCard from "./components/admin/KpiCard";
 import PageHeader from "./components/admin/PageHeader";
 import SearchInput from "./components/admin/SearchInput";
@@ -375,7 +394,7 @@ function QrModal({ target, onClose }: { target: QrTarget; onClose: () => void })
   }
 
   return (
-    <AdminModal title="QR Absensi" onClose={onClose} className="qr-modal">
+    <AdminModal title="QR Absensi" onClose={onClose} className="qr-modal" confirmOnClose>
       <div>
 
         <div id="qr-template-card" style={{
@@ -427,7 +446,7 @@ function QrModal({ target, onClose }: { target: QrTarget; onClose: () => void })
         </p>
 
         <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-          <button className="btn btn-ghost" style={{ flex: 1 }} onClick={onClose}>Tutup</button>
+          <ModalCancelButton onClose={onClose} label="Tutup" style={{ flex: 1 }} />
           <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy} onClick={download}>
             {busy ? "Menyiapkan..." : "Download PNG"}
           </button>
@@ -470,7 +489,7 @@ function MemberQrModal({ member, onClose }: { member: { id: string; nama: string
   }
 
   return (
-    <AdminModal title="QR Profil Anggota" onClose={onClose} className="qr-modal">
+    <AdminModal title="QR Profil Anggota" onClose={onClose} className="qr-modal" confirmOnClose>
       <div>
         <div id="member-qr-card" style={{
           borderRadius: 18,
@@ -524,7 +543,7 @@ function MemberQrModal({ member, onClose }: { member: { id: string; nama: string
         </p>
 
         <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-          <button className="btn btn-ghost" style={{ flex: 1 }} onClick={onClose}>Tutup</button>
+          <ModalCancelButton onClose={onClose} label="Tutup" style={{ flex: 1 }} />
           <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy} onClick={download}>
             {busy ? "Menyiapkan..." : "Download PNG"}
           </button>
@@ -1328,7 +1347,7 @@ function AnggotaFilterModal({
   const hasActive = statusFilter !== "semua" || kategoriFilter !== "semua" || (showDesa && desaFilter !== "Semua") || (showKelompok && kelompokFilter !== "semua");
   const reset = () => { setStatusFilter("semua"); setKategoriFilter("semua"); setDesaFilter("Semua"); setKelompokFilter("semua"); };
   return (
-    <AdminModal title="Filter Anggota" onClose={onClose} className="filter-modal">
+    <AdminModal title="Filter Anggota" onClose={onClose} className="filter-modal" confirmOnClose>
       <div className="filter-groups">
         <div className="filter-group">
           <span className="filter-label">Status</span>
@@ -1942,7 +1961,7 @@ function AdminResetPasswordModal({
   }
 
   return (
-    <AdminModal title="Ganti Password Anggota" onClose={onClose}>
+    <AdminModal title="Ganti Password Anggota" onClose={onClose} confirmOnClose>
       {doneEmail !== null ? (
         <div style={{ display: "grid", gap: 12 }}>
           <div style={{ padding: "12px 14px", borderRadius: 12, background: "#ecfdf5", border: "1px solid #a7f3d0", color: "#065f46", fontSize: 13 }}>
@@ -2011,7 +2030,7 @@ function AdminResetPasswordModal({
           </label>
           {err && <div className="error">{err}</div>}
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Batal</button>
+            <ModalCancelButton onClose={onClose} disabled={busy} />
             <button type="submit" className="btn btn-primary" disabled={busy}>
               {busy ? "Menyimpan..." : "Simpan Password"}
             </button>
@@ -2154,7 +2173,7 @@ function MemberDetailModal({ member, onClose, onMagicLink, onResetPassword }: { 
 
   return (
     <>
-    <AdminModal title="Detail Anggota" onClose={onClose}>
+    <AdminModal title="Detail Anggota" onClose={onClose} confirmOnClose>
       <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 16 }}>
         <button
           type="button"
@@ -2688,7 +2707,7 @@ function DeleteAnggotaConfirmModal({
   }
 
   return (
-    <AdminModal title={`Hapus ${nama}?`} onClose={onClose}>
+    <AdminModal title={`Hapus ${nama}?`} onClose={onClose} confirmOnClose>
       <div style={{ display: "grid", gap: 14 }}>
         <div style={{ padding: "12px 14px", borderRadius: 12, background: "#fffbeb", border: "1px solid #fde68a", color: "#78350f", fontSize: 13, lineHeight: 1.5 }}>
           <strong>{nama}</strong> akan dihapus permanen. Data <strong>generus</strong> dan <strong>akun login</strong> akan terhapus.
@@ -2707,7 +2726,7 @@ function DeleteAnggotaConfirmModal({
           </div>
         )}
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn btn-ghost" style={{ flex: 1 }} disabled={busy} onClick={onClose}>Batal</button>
+          <ModalCancelButton onClose={onClose} style={{ flex: 1 }} disabled={busy} />
           <button className="btn btn-danger" style={{ flex: 1 }} disabled={!isMatch || busy} aria-busy={busy} onClick={() => void handleConfirm()}>
             {busy ? "Menghapus…" : confirmText}
           </button>
@@ -2723,7 +2742,7 @@ function MagicLinkModal({ link, onClose }: { link: string; onClose: () => void }
   const displayLink = isErr ? link.slice(8) : link;
   const shareText = `Buka akses login Gencar (berlaku 15 menit): ${displayLink}`;
   return (
-    <AdminModal title={isErr ? "Gagal" : "Link Buka Akses Login"} onClose={onClose}>
+    <AdminModal title={isErr ? "Gagal" : "Link Buka Akses Login"} onClose={onClose} confirmOnClose>
       <div style={{ display: "grid", gap: 12 }}>
         {isErr ? (
           <div className="pill pill-amber" style={{ fontSize: 13 }}>{displayLink}</div>
@@ -2975,7 +2994,7 @@ function InviteModal({ role, onClose }: { role: AdminRole; onClose: () => void }
   }
 
   return (
-    <AdminModal title="Buka Registrasi Mandiri" onClose={onClose}>
+    <AdminModal title="Buka Registrasi Mandiri" onClose={onClose} confirmOnClose>
       <div style={{ display: "grid", gap: 14 }}>
         {/* Tab Navigation */}
         {!selectedInvite && (
@@ -3646,7 +3665,7 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
   }
 
   return (
-    <AdminModal title="Tambah Anggota (Biodata)" onClose={onClose}>
+    <AdminModal title="Tambah Anggota (Biodata)" onClose={onClose} confirmOnClose>
       <div className="stepper" style={{ marginBottom: 12 }}>{[1, 2, 3].map((n) => <div key={n} className={`step-dot ${s >= n ? "on" : ""}`} />)}</div>
       <div className="muted" style={{ marginBottom: 16 }}>
         Langkah {s}/3 &bull; {s === 1 ? "Biodata Utama" : s === 2 ? (isGenerus ? "Pendidikan & Domisili (Generus)" : "Pendidikan, Pekerjaan & Domisili (USMAN)") : "Review & Persetujuan"}
@@ -3961,7 +3980,7 @@ function DeleteKegiatanModal({ kegiatan, onClose, onDeleted }: { kegiatan: Kegia
   const judulShort = kegiatan.judul.length > 40 ? kegiatan.judul.slice(0, 40) + "…" : kegiatan.judul;
 
   return (
-    <AdminModal title="Hapus Kegiatan?" onClose={onClose}>
+    <AdminModal title="Hapus Kegiatan?" onClose={onClose} confirmOnClose>
       <div style={{ display: "grid", gap: 14 }}>
         <div style={{ padding: "12px 14px", borderRadius: 12, background: "#fffbeb", border: "1px solid #fde68a", color: "#78350f", fontSize: 13, lineHeight: 1.5 }}>
           <strong style={{ wordBreak: "break-word" }}>{kegiatan.judul}</strong> akan dihapus permanen. Data kegiatan ini tidak bisa dikembalikan.
@@ -3980,7 +3999,7 @@ function DeleteKegiatanModal({ kegiatan, onClose, onDeleted }: { kegiatan: Kegia
           </div>
         )}
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn btn-ghost" style={{ flex: 1 }} disabled={busy} onClick={onClose}>Batal</button>
+          <ModalCancelButton onClose={onClose} style={{ flex: 1 }} disabled={busy} />
           <button className="btn btn-danger" style={{ flex: 1, minWidth: 0 }} disabled={!isMatch || busy} aria-busy={busy} onClick={() => void handleDelete()}>
             {busy ? "Menghapus…" : "Hapus"}
           </button>
@@ -4153,7 +4172,7 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
   }
 
   return (
-    <AdminModal title="Edit Anggota" onClose={onClose}>
+    <AdminModal title="Edit Anggota" onClose={onClose} confirmOnClose>
       <div style={{ display: "grid", gap: 12 }}>
         <ProfilePhotoPicker value={form.foto} onChange={(v) => setForm({ ...form, foto: v })} label="Foto Profil" />
         <div className="field"><label>Nama Lengkap</label><input value={form.nama} onChange={(e) => setForm({ ...form, nama: e.target.value })} /></div>
@@ -4310,7 +4329,7 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
         </div>
         {saveErr && <div style={{ color: "var(--red, #dc2626)", fontSize: 13 }}>{saveErr}</div>}
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn btn-ghost" style={{ flex: 1 }} onClick={onClose}>Batal</button>
+          <ModalCancelButton onClose={onClose} style={{ flex: 1 }} />
           <button className="btn btn-primary" style={{ flex: 1 }} disabled={saving} aria-busy={saving} onClick={() => void handleSave()}>{saving ? "Menyimpan…" : "Simpan"}</button>
         </div>
       </div>
@@ -4351,7 +4370,7 @@ function AbsensiViewerModal({ kegiatan, onClose, onOpenScanner }: { kegiatan: Ke
   const alpha = rows.filter((r) => r.keterangan === "alpha").length;
 
   return (
-    <AdminModal title={`Absensi — ${kegiatan.judul}`} onClose={onClose} maxWidth={720}>
+    <AdminModal title={`Absensi — ${kegiatan.judul}`} onClose={onClose} maxWidth={720} confirmOnClose>
       <div style={{ display: "grid", gap: 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <div style={{ display: "flex", gap: 6 }}>
@@ -4698,7 +4717,7 @@ function KegiatanCalendarModal({ list, onClose }: { list: Kegiatan[]; onClose: (
   for (let d = 1; d <= daysInMonth; d++) cells.push(d);
 
   return (
-    <AdminModal title="Kalender Kegiatan" onClose={onClose} maxWidth={600}>
+    <AdminModal title="Kalender Kegiatan" onClose={onClose} maxWidth={600} confirmOnClose>
       <div style={{ display: "grid", gap: 12 }}>
         <div className="kegiatan-cal-header">
           <button
@@ -5179,7 +5198,7 @@ function KegiatanAdmin({ role, onOpenAbsensi }: { role: AdminRole; onOpenAbsensi
       </div>
 
       {showFilter && (
-        <AdminModal title="Filter Kegiatan" onClose={() => setShowFilter(false)} className="filter-modal">
+        <AdminModal title="Filter Kegiatan" onClose={() => setShowFilter(false)} className="filter-modal" confirmOnClose>
           <div className="filter-groups">
             <div className="filter-group" style={{ display: "grid", gap: 8, alignItems: "stretch" }}>
               <span className="filter-label">Rentang Tanggal</span>
@@ -5311,7 +5330,7 @@ function KegiatanAdmin({ role, onOpenAbsensi }: { role: AdminRole; onOpenAbsensi
       {showCalendar && <KegiatanCalendarModal list={list} onClose={() => setShowCalendar(false)} />}
 
       {showForm && (
-        <AdminModal title={editingKegiatan ? "Edit Kegiatan" : "Buat Kegiatan"} onClose={() => { setShowForm(false); setEditingKegiatan(null); }} className="modal--kegiatan">
+        <AdminModal title={editingKegiatan ? "Edit Kegiatan" : "Buat Kegiatan"} onClose={() => { setShowForm(false); setEditingKegiatan(null); }} className="modal--kegiatan" confirmOnClose>
           <div style={{ display: "grid", gap: 12 }}>
               <div id="tour-kegiatan-form-kategori" className="field"><label>Kategori Acara</label>
                 <Select
@@ -5763,7 +5782,7 @@ function KegiatanAdmin({ role, onOpenAbsensi }: { role: AdminRole; onOpenAbsensi
       )}
 
       {fotoKegiatan && (
-        <AdminModal title={`Foto Kegiatan · ${fotoKegiatan.judul}`} onClose={() => setFotoKegiatan(null)}>
+        <AdminModal title={`Foto Kegiatan · ${fotoKegiatan.judul}`} onClose={() => setFotoKegiatan(null)} confirmOnClose>
           <KegiatanFotoGallery
             kegiatanId={fotoKegiatan.id}
             kegiatanJudul={fotoKegiatan.judul}
@@ -5790,7 +5809,7 @@ function KegiatanAdmin({ role, onOpenAbsensi }: { role: AdminRole; onOpenAbsensi
       )}
 
       {pesertaDetailKegiatan && (
-        <AdminModal title="Status Undangan" onClose={() => setPesertaDetailKegiatan(null)}>
+        <AdminModal title="Status Undangan" onClose={() => setPesertaDetailKegiatan(null)} confirmOnClose>
           <div style={{ display: "grid", gap: 10 }}>
             {pesertaDetailKegiatan.pesertaEntries?.map((e) => (
               <div key={e.id} style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #e5e7eb", display: "flex", alignItems: "center", gap: 10 }}>
@@ -5808,7 +5827,7 @@ function KegiatanAdmin({ role, onOpenAbsensi }: { role: AdminRole; onOpenAbsensi
       )}
 
       {detailKegiatan && (
-        <AdminModal title="Detail Kegiatan" onClose={() => setDetailKegiatan(null)}>
+        <AdminModal title="Detail Kegiatan" onClose={() => setDetailKegiatan(null)} confirmOnClose>
           <div style={{ display: "grid", gap: 14 }}>
             <div>
               <div style={{ fontSize: 11, fontWeight: 700, color: "#9ca3af", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>Judul</div>
@@ -5909,7 +5928,7 @@ function RejectPesertaModal({
   }
 
   return (
-    <AdminModal title="Tolak Undangan" onClose={onClose}>
+    <AdminModal title="Tolak Undangan" onClose={onClose} confirmOnClose>
       <div style={{ display: "grid", gap: 14 }}>
         <div style={{ fontSize: 13, lineHeight: 1.5, color: "#374151" }}>
           Berikan alasan penolakan (opsional).
@@ -5930,7 +5949,7 @@ function RejectPesertaModal({
           </div>
         )}
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn btn-ghost" style={{ flex: 1 }} disabled={busy} onClick={onClose}>Batal</button>
+          <ModalCancelButton onClose={onClose} style={{ flex: 1 }} disabled={busy} />
           <button className="btn btn-danger" style={{ flex: 1 }} disabled={busy} onClick={() => void handleReject()}>
             {busy ? "Menolak…" : "Tolak"}
           </button>
