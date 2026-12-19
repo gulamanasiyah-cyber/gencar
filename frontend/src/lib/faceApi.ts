@@ -536,12 +536,13 @@ export async function inspectLiveFaceFrame(video: HTMLVideoElement): Promise<Liv
  */
 export async function extractSingleFace(
   source: File | HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
-  onProgress?: (stage: string) => void
+  onProgress?: (stage: string) => void,
+  options?: { bypassFeatureGate?: boolean }
 ): Promise<ExtractedFace> {
   onProgress?.(modelLoadState.status === "ready" ? "Menyiapkan sensor wajah..." : "Mengunduh model verifikasi wajah...");
   const faceapi = await loadFaceApi((st) => {
     if (st.status === "loading") onProgress?.(st.label);
-  });
+  }, options);
 
   onProgress?.("Memeriksa posisi wajah...");
   const { canvas, dataUrl } = await renderToCanvas(source, 512);

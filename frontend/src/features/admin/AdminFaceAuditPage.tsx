@@ -177,7 +177,7 @@ export default function AdminFaceAuditPage() {
     setBusyId(item.id);
     setError(null);
     try {
-      await loadFaceApi();
+      await loadFaceApi(undefined, { bypassFeatureGate: true });
       await processSingleItem(item);
       await fetchData();
     } catch (e: unknown) {
@@ -193,7 +193,7 @@ export default function AdminFaceAuditPage() {
     stopRef.current = false;
     setBatchRunning(true);
     try {
-      await loadFaceApi();
+      await loadFaceApi(undefined, { bypassFeatureGate: true });
       // Ambil semua yang belum punya vektor & belum ditandai wajib upload ulang
       const fresh = await apiFetch<{ summary: AuditSummary; items: AuditPhotoItem[] }>(
         "/api/face-audit/photos?filter=missing_vector"
@@ -324,7 +324,9 @@ export default function AdminFaceAuditPage() {
 
     try {
       setCropStage("Mengekstrak vektor wajah 128-d dari hasil crop...");
-      const extracted = await extractSingleFace(croppedFile, (st) => setCropStage(st));
+      const extracted = await extractSingleFace(croppedFile, (st) => setCropStage(st), {
+        bypassFeatureGate: true,
+      });
 
       setCropStage("Mengunggah foto hasil crop ke server...");
       const presign = await apiFetch<{ key: string; uploadUrl: string; contentType: string; viewUrl: string }>(
