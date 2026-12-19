@@ -348,7 +348,16 @@ export function SelfieVerifyModal({
             onClick={onClose}
             disabled={isWorking}
             aria-label="Tutup"
-            style={{ padding: 6, borderRadius: 999 }}
+            style={{
+              width: 36,
+              height: 36,
+              minWidth: 36,
+              padding: 0,
+              borderRadius: 999,
+              flexShrink: 0,
+              display: "grid",
+              placeItems: "center",
+            }}
           >
             <X size={16} />
           </button>

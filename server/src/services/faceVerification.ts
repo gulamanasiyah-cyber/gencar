@@ -13,8 +13,8 @@ export type FaceQualityResult = {
 };
 
 export const FACE_EMBEDDING_DIM = 128;
-// Kalibrasi threshold untuk @vladmandic/face-api ResNet-34 128-d (default library 0.60; 0.50 tetap ketat namun toleran terhadap variasi cahaya malam/kamera HP)
-export const FACE_MATCH_MAX_DISTANCE = 0.50;
+// Kalibrasi threshold untuk @vladmandic/face-api ResNet-34 128-d (default resmi 0.60; 0.56 aman terhadap orang lain sekaligus mencegah false-reject 0.51-0.55 saat beda pencahayaan/lensa selfie HP vs foto profil)
+export const FACE_MATCH_MAX_DISTANCE = 0.56;
 export const FACE_QUALITY_MIN_SCORE = 0.65;
 export const FACE_DISTANCE_MIN_SCORE = 0.60;
 export const FACE_LIGHTING_MIN_SCORE = 0.60;
