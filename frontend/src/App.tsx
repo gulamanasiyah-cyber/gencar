@@ -47,6 +47,7 @@ import {
   LogOut as IcoLogOut,
   Link as IcoLink,
   Copy as IcoCopy,
+  Download as IcoDownload,
   Clock as IcoClock,
   Plus as IcoPlus,
   CheckCircle2 as IcoCheckCircle,
@@ -2983,6 +2984,8 @@ function InviteModal({ role, onClose }: { role: AdminRole; onClose: () => void }
     }
   }
 
+  const [downloadingQr, setDownloadingQr] = useState(false);
+
   async function copyToClipboard(text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -2992,6 +2995,48 @@ function InviteModal({ role, onClose }: { role: AdminRole; onClose: () => void }
       alert("Silakan salin teks link secara manual.");
     }
   }
+
+  async function downloadInviteQr(cardId: string, scopeSlug: string) {
+    const node = document.getElementById(cardId) as HTMLElement | null;
+    if (!node) return;
+    setDownloadingQr(true);
+    try {
+      const w = Math.ceil(node.offsetWidth);
+      const h = Math.ceil(node.offsetHeight);
+      const scale = 3;
+      const dataUrl = await toPng(node, {
+        cacheBust: true,
+        pixelRatio: scale,
+        width: w,
+        height: h,
+        canvasWidth: w * scale,
+        canvasHeight: h * scale,
+        backgroundColor: null as unknown as string,
+        style: { margin: "0", transform: "none", boxShadow: "none" },
+      });
+      const safeSlug = (scopeSlug || "daerah")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `qr-registrasi-gencar-${safeSlug || "daerah"}.png`;
+      a.click();
+    } catch {
+      alert("Gagal mengunduh gambar QR.");
+    } finally {
+      setDownloadingQr(false);
+    }
+  }
+
+  const createdScopeLabel = useMemo(() => {
+    const dName = desaId ? desaOpts.find((d) => d.id === Number(desaId))?.nama : undefined;
+    const kName = kelompokId ? kelompokOpts.find((k) => k.id === Number(kelompokId))?.nama : undefined;
+    if (dName && kName) return `Desa ${dName} · Kelompok ${kName}`;
+    if (dName) return `Desa ${dName}`;
+    if (kName) return `Kelompok ${kName}`;
+    return "Daerah Cengkareng";
+  }, [desaId, kelompokId, desaOpts, kelompokOpts]);
 
   return (
     <AdminModal title="Buka Registrasi Mandiri" onClose={onClose} confirmOnClose>
@@ -3083,65 +3128,116 @@ function InviteModal({ role, onClose }: { role: AdminRole; onClose: () => void }
                 </div>
               )}
 
-              {/* QR Code */}
-              <div style={{ display: "grid", justifyItems: "center", gap: 6, padding: "6px 0" }}>
-                <div style={{ padding: 10, background: "#ffffff", borderRadius: 14, border: "1px solid var(--line)" }}>
-                  <QRCodeCanvas
-                    value={`${window.location.origin}/daftar?invite=${encodeURIComponent(selectedInvite.raw_token || "")}`}
-                    size={144}
-                    level="M"
-                    bgColor="#ffffff"
-                    fgColor="#1b0f0a"
-                  />
-                </div>
-                <span className="muted" style={{ fontSize: 10, fontWeight: 700 }}>
-                  Scan QR untuk membuka formulir pendaftaran
-                </span>
-              </div>
-
-              {/* Actions */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 2 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => copyToClipboard(`${window.location.origin}/daftar?invite=${encodeURIComponent(selectedInvite.raw_token || "")}`)}
-                  style={{ borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, padding: "10px" }}
-                >
-                  <IcoCopy size={14} /> {copied ? "Tersalin ✓" : "Salin Link"}
-                </button>
-                <a
-                  href={`https://wa.me/?text=${encodeURIComponent(`Assalamu'alaikum, silakan lengkapi formulir pendaftaran anggota Generus melalui tautan resmi berikut: ${window.location.origin}/daftar?invite=${encodeURIComponent(selectedInvite.raw_token || "")}`)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn btn-ghost"
-                  style={{ borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, textDecoration: "none", fontSize: 13, padding: "10px", fontWeight: 700 }}
-                >
-                  Kirim via WA
-                </a>
-              </div>
-            </div>
-
-            {/* Footer with revoke & close */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 4 }}>
+              {/* Styled QR Card (siap download PNG) */}
               {(() => {
-                const isExpired = selectedInvite.expires_at && new Date(selectedInvite.expires_at).getTime() < Date.now();
-                const isRevoked = selectedInvite.status === "revoked";
-                const isOpen = !isRevoked && !isExpired;
-                return isOpen ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-auto"
-                    style={{ color: "#dc2626", borderColor: "#fecaca", background: "#fef2f2", fontSize: 11, padding: "6px 12px", width: "auto" }}
-                    disabled={Boolean(revokingId)}
-                    onClick={() => setRevokeTarget({ id: selectedInvite.id, label: selectedInvite.duration_label })}
-                  >
-                    {revokingId === selectedInvite.id ? "Mencabut…" : "Cabut Link"}
-                  </button>
-                ) : <span />;
+                const inviteUrl = `${window.location.origin}/daftar?invite=${encodeURIComponent(selectedInvite.raw_token || "")}`;
+                const scopeText = selectedInvite.desa_nama
+                  ? `Desa ${selectedInvite.desa_nama}${selectedInvite.kelompok_nama ? ` · Kelompok ${selectedInvite.kelompok_nama}` : ""}`
+                  : selectedInvite.kelompok_nama
+                    ? `Kelompok ${selectedInvite.kelompok_nama}`
+                    : "Daerah Cengkareng";
+                const expiryText = selectedInvite.expires_at
+                  ? `Berlaku hingga ${new Date(selectedInvite.expires_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}`
+                  : (selectedInvite.duration_label || "Tanpa batas waktu");
+                return (
+                  <>
+                    <div id="invite-qr-card-detail" style={{
+                      borderRadius: 18,
+                      overflow: "hidden",
+                      border: "1px solid var(--line)",
+                      background: "#ffffff",
+                      maxWidth: 320,
+                      width: "100%",
+                      margin: "2px auto 0",
+                    }}>
+                      <div style={{
+                        background: "var(--ink)",
+                        padding: "14px 16px",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 10,
+                      }}>
+                        <div style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          background: "var(--primary)",
+                          color: "#fff",
+                          display: "grid",
+                          placeItems: "center",
+                          fontWeight: 800,
+                          fontSize: 15,
+                          flexShrink: 0,
+                        }}>G</div>
+                        <div>
+                          <div style={{ color: "#fff", fontWeight: 800, fontSize: 14, letterSpacing: "-0.01em" }}>GENCAR</div>
+                          <div style={{ color: "rgba(255,255,255,0.68)", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em" }}>Registrasi Anggota Mandiri</div>
+                        </div>
+                      </div>
+
+                      <div style={{ padding: "18px 16px 14px", display: "grid", justifyItems: "center", gap: 10, background: "#ffffff" }}>
+                        <span className="pill pill-slate" style={{ fontSize: 11 }}>{scopeText}</span>
+                        <div style={{ padding: 8, background: "#ffffff", borderRadius: 12, border: "1px solid var(--line)" }}>
+                          <QRCodeCanvas
+                            value={inviteUrl}
+                            size={180}
+                            level="M"
+                            includeMargin={false}
+                            bgColor="#ffffff"
+                            fgColor="#1b0f0a"
+                          />
+                        </div>
+                        <div style={{ textAlign: "center", display: "grid", gap: 2 }}>
+                          <div style={{ fontWeight: 800, fontSize: 14, color: "var(--ink)", lineHeight: 1.25 }}>Scan untuk Daftar Anggota</div>
+                          <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600 }}>{expiryText}</div>
+                        </div>
+                      </div>
+
+                      <div style={{
+                        borderTop: "1px dashed var(--line)",
+                        background: "var(--bg)",
+                        padding: "10px 14px",
+                        textAlign: "center",
+                        fontSize: 10.5,
+                        color: "var(--text-secondary)",
+                        fontWeight: 600,
+                      }}>
+                        Formulir Pendaftaran Resmi &bull; Muda-Mudi Cengkareng
+                      </div>
+                    </div>
+
+                    {/* Actions */}
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 2 }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => copyToClipboard(inviteUrl)}
+                        style={{ borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, padding: "10px" }}
+                      >
+                        <IcoCopy size={14} /> {copied ? "Tersalin ✓" : "Salin Link"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={downloadingQr}
+                        onClick={() => void downloadInviteQr("invite-qr-card-detail", scopeText)}
+                        style={{ borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, padding: "10px", fontWeight: 700 }}
+                      >
+                        <IcoDownload size={14} /> {downloadingQr ? "Menyiapkan…" : "Download QR"}
+                      </button>
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(`Assalamu'alaikum, silakan lengkapi formulir pendaftaran anggota Generus melalui tautan resmi berikut: ${inviteUrl}`)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-ghost"
+                        style={{ gridColumn: "1 / -1", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, textDecoration: "none", fontSize: 13, padding: "10px", fontWeight: 700 }}
+                      >
+                        Kirim via WA
+                      </a>
+                    </div>
+                  </>
+                );
               })()}
-              <button type="button" className="btn btn-ghost btn-auto" onClick={onClose} style={{ borderRadius: 8, fontSize: 12, padding: "6px 14px", width: "auto" }}>
-                Tutup
-              </button>
             </div>
           </div>
         ) : activeTab === "create" ? (
@@ -3301,20 +3397,74 @@ function InviteModal({ role, onClose }: { role: AdminRole; onClose: () => void }
                   {createdExpires && <span>&bull; Kadaluarsa: <b>{new Date(createdExpires).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}</b></span>}
                 </div>
 
-                {/* QR Code */}
-                <div style={{ display: "grid", justifyItems: "center", gap: 6, padding: "4px 0" }}>
-                  <div style={{ padding: 10, background: "#ffffff", borderRadius: 14, border: "1px solid var(--line)" }}>
-                    <QRCodeCanvas
-                      value={createdLink}
-                      size={144}
-                      level="M"
-                      bgColor="#ffffff"
-                      fgColor="#1b0f0a"
-                    />
+                {/* Styled QR Card (siap download PNG) */}
+                <div id="invite-qr-card-created" style={{
+                  borderRadius: 18,
+                  overflow: "hidden",
+                  border: "1px solid var(--line)",
+                  background: "#ffffff",
+                  maxWidth: 320,
+                  width: "100%",
+                  margin: "2px auto 0",
+                }}>
+                  <div style={{
+                    background: "var(--ink)",
+                    padding: "14px 16px",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                  }}>
+                    <div style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 10,
+                      background: "var(--primary)",
+                      color: "#fff",
+                      display: "grid",
+                      placeItems: "center",
+                      fontWeight: 800,
+                      fontSize: 15,
+                      flexShrink: 0,
+                    }}>G</div>
+                    <div>
+                      <div style={{ color: "#fff", fontWeight: 800, fontSize: 14, letterSpacing: "-0.01em" }}>GENCAR</div>
+                      <div style={{ color: "rgba(255,255,255,0.68)", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em" }}>Registrasi Anggota Mandiri</div>
+                    </div>
                   </div>
-                  <span className="muted" style={{ fontSize: 10, fontWeight: 700 }}>
-                    Scan QR untuk membuka formulir pendaftaran
-                  </span>
+
+                  <div style={{ padding: "18px 16px 14px", display: "grid", justifyItems: "center", gap: 10, background: "#ffffff" }}>
+                    <span className="pill pill-slate" style={{ fontSize: 11 }}>{createdScopeLabel}</span>
+                    <div style={{ padding: 8, background: "#ffffff", borderRadius: 12, border: "1px solid var(--line)" }}>
+                      <QRCodeCanvas
+                        value={createdLink}
+                        size={180}
+                        level="M"
+                        includeMargin={false}
+                        bgColor="#ffffff"
+                        fgColor="#1b0f0a"
+                      />
+                    </div>
+                    <div style={{ textAlign: "center", display: "grid", gap: 2 }}>
+                      <div style={{ fontWeight: 800, fontSize: 14, color: "var(--ink)", lineHeight: 1.25 }}>Scan untuk Daftar Anggota</div>
+                      <div style={{ fontSize: 11, color: "var(--text-secondary)", fontWeight: 600 }}>
+                        {createdExpires
+                          ? `Berlaku hingga ${new Date(createdExpires).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}`
+                          : (createdDurationLabel || "Tanpa batas waktu")}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{
+                    borderTop: "1px dashed var(--line)",
+                    background: "var(--bg)",
+                    padding: "10px 14px",
+                    textAlign: "center",
+                    fontSize: 10.5,
+                    color: "var(--text-secondary)",
+                    fontWeight: 600,
+                  }}>
+                    Formulir Pendaftaran Resmi &bull; Muda-Mudi Cengkareng
+                  </div>
                 </div>
 
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
@@ -3326,12 +3476,21 @@ function InviteModal({ role, onClose }: { role: AdminRole; onClose: () => void }
                   >
                     <IcoCopy size={14} /> {copied ? "Tersalin ✓" : "Salin Ulang"}
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={downloadingQr}
+                    onClick={() => void downloadInviteQr("invite-qr-card-created", createdScopeLabel)}
+                    style={{ borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, fontSize: 13, padding: "10px", fontWeight: 700 }}
+                  >
+                    <IcoDownload size={14} /> {downloadingQr ? "Menyiapkan…" : "Download QR"}
+                  </button>
                   <a
                     href={`https://wa.me/?text=${encodeURIComponent(`Assalamu'alaikum, silakan lengkapi formulir pendaftaran anggota Generus melalui tautan resmi berikut: ${createdLink}`)}`}
                     target="_blank"
                     rel="noreferrer"
                     className="btn btn-ghost"
-                    style={{ borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, textDecoration: "none", fontSize: 13, padding: "10px", fontWeight: 700 }}
+                    style={{ gridColumn: "1 / -1", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, textDecoration: "none", fontSize: 13, padding: "10px", fontWeight: 700 }}
                   >
                     Kirim via WA
                   </a>
@@ -3449,10 +3608,23 @@ function InviteModal({ role, onClose }: { role: AdminRole; onClose: () => void }
           </AdminModal>
         )}
 
-        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 6 }}>
-          <button type="button" className="btn btn-ghost" onClick={onClose} style={{ borderRadius: 10 }}>
-            Tutup
-          </button>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 6 }}>
+          {selectedInvite && (() => {
+            const isExpired = selectedInvite.expires_at && new Date(selectedInvite.expires_at).getTime() < Date.now();
+            const isRevoked = selectedInvite.status === "revoked";
+            return !isRevoked && !isExpired ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-auto"
+                style={{ color: "#dc2626", borderColor: "#fecaca", background: "#fef2f2", fontSize: 12, padding: "8px 14px", width: "auto", borderRadius: 10 }}
+                disabled={Boolean(revokingId)}
+                onClick={() => setRevokeTarget({ id: selectedInvite.id, label: selectedInvite.duration_label })}
+              >
+                {revokingId === selectedInvite.id ? "Mencabut…" : "Cabut Link"}
+              </button>
+            ) : <span />;
+          })() || <span />}
+          <ModalCancelButton onClose={onClose} label="Tutup" style={{ borderRadius: 10 }} />
         </div>
       </div>
     </AdminModal>

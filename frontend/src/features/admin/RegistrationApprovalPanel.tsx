@@ -45,6 +45,42 @@ function fmtDate(s?: string | null) {
   }
 }
 
+function RegistrationAvatar({ foto, name, size = 40 }: { foto?: string | null; name: string; size?: number }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [foto]);
+
+  if (foto && foto.trim() && !failed) {
+    return (
+      <img
+        src={foto}
+        alt={name}
+        onError={() => setFailed(true)}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: "50%",
+          objectFit: "cover",
+          flexShrink: 0,
+          border: "1px solid var(--line)",
+          background: "var(--surface-sunken, #f8fafc)",
+        }}
+      />
+    );
+  }
+
+  return (
+    <div
+      className="avatar"
+      style={{ width: size, height: size, fontSize: Math.max(11, Math.round(size * 0.3)), flexShrink: 0 }}
+    >
+      {(name || "??").slice(0, 2).toUpperCase()}
+    </div>
+  );
+}
+
 export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: () => void }) {
   const [tab, setTab] = useState<TabKey>("pending");
   const [q, setQ] = useState("");
@@ -198,9 +234,7 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
           {filtered.map((r) => (
             <div key={r.userId} className="card member-card" style={{ display: "grid", gap: 10 }}>
               <div className="member-card-head">
-                <div className="avatar" style={{ width: 40, height: 40, fontSize: 12 }}>
-                  {(r.name || "??").slice(0, 2).toUpperCase()}
-                </div>
+                <RegistrationAvatar foto={r.foto} name={r.name} size={40} />
                 <div className="member-card-head-info" style={{ minWidth: 0 }}>
                   <div className="member-card-name">{r.name}</div>
                   <div className="muted" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -263,8 +297,25 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
           title={`Detail Pendaftaran — ${detail.name}`}
         >
           <div style={{ display: "grid", gap: 10, fontSize: 13 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <IcoMail size={14} /> <strong>{detail.email}</strong>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, paddingBottom: 10, borderBottom: "1px solid var(--line)" }}>
+              {detail.foto && detail.foto.trim() ? (
+                <a href={detail.foto} target="_blank" rel="noreferrer" title="Buka foto ukuran penuh" style={{ display: "inline-flex", flexShrink: 0 }}>
+                  <RegistrationAvatar foto={detail.foto} name={detail.name} size={64} />
+                </a>
+              ) : (
+                <RegistrationAvatar foto={detail.foto} name={detail.name} size={64} />
+              )}
+              <div style={{ minWidth: 0, display: "grid", gap: 4 }}>
+                <div style={{ fontWeight: 800, fontSize: 15, color: "var(--ink)" }}>{detail.name}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--muted)", fontSize: 12 }}>
+                  <IcoMail size={13} /> <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{detail.email}</span>
+                </div>
+                <div>
+                  <span className={`pill ${detail.approvalStatus === "pending" ? "pill-amber" : detail.approvalStatus === "approved" ? "pill-emerald" : "pill-red"}`}>
+                    {detail.approvalStatus === "pending" ? "Menunggu" : detail.approvalStatus === "approved" ? "Disetujui" : "Ditolak"}
+                  </span>
+                </div>
+              </div>
             </div>
             <div><strong>Nomor Unik:</strong> {detail.nomorUnik || "—"}</div>
             <div><strong>Wilayah:</strong> {detail.desaNama || "—"} / {detail.kelompokNama || "—"}</div>
