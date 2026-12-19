@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Crop,
   Download,
+  Eye,
   Flag,
   Loader2,
   Play,
@@ -10,17 +12,20 @@ import {
   ScanFace,
   Search,
   Square,
+  X,
   XCircle,
 } from "lucide-react";
 import { apiFetch } from "../../lib/api";
 import {
   auditExistingPhotoUrl,
+  extractSingleFace,
   formatMB,
   getFaceModelLoadState,
   loadFaceApi,
   subscribeFaceModelProgress,
   type FaceModelLoadState,
 } from "../../lib/faceApi";
+import { PhotoCropModal } from "../../components/PhotoCropModal";
 
 type FaceReview = {
   status: "ok" | "needs_reupload";
@@ -95,9 +100,27 @@ export default function AdminFaceAuditPage() {
   const [flagReason, setFlagReason] = useState("");
   const [flagSaving, setFlagSaving] = useState(false);
 
+  // Modal view foto & bantu crop oleh admin
+  const [viewTarget, setViewTarget] = useState<AuditPhotoItem | null>(null);
+  const [cropTarget, setCropTarget] = useState<{ item: AuditPhotoItem; file: File } | null>(null);
+  const [cropLoading, setCropLoading] = useState(false);
+  const [cropStage, setCropStage] = useState("");
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [modalSuccess, setModalSuccess] = useState<string | null>(null);
+
   useEffect(() => {
     return subscribeFaceModelProgress(setModelState);
   }, []);
+
+  // Tutup view modal dengan tombol Escape saat tidak sedang memproses/crop
+  useEffect(() => {
+    if (!viewTarget || cropTarget || cropLoading) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setViewTarget(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [viewTarget, cropTarget, cropLoading]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -239,10 +262,137 @@ export default function AdminFaceAuditPage() {
         body: JSON.stringify({ mustReupload: false }),
       });
       await fetchData();
+      if (viewTarget?.id === item.id) {
+        setViewTarget((prev) =>
+          prev
+            ? {
+                ...prev,
+                review: prev.review
+                  ? { ...prev.review, status: "ok", mustReupload: false, reason: null, reasonCodes: [] }
+                  : null,
+              }
+            : null
+        );
+      }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Gagal menghapus tanda.");
     } finally {
       setBusyId(null);
+    }
+  }
+
+  function openViewModal(item: AuditPhotoItem) {
+    setModalError(null);
+    setModalSuccess(null);
+    setViewTarget(item);
+  }
+
+  async function handleOpenCrop(item: AuditPhotoItem) {
+    if (cropLoading || batchRunning) return;
+    setModalError(null);
+    setModalSuccess(null);
+    setCropLoading(true);
+    setCropStage("Mengambil foto asli untuk di-crop...");
+    try {
+      const resp = await fetch(item.foto, { credentials: "include", cache: "no-store" });
+      if (!resp.ok) {
+        throw new Error(`Foto tidak bisa dimuat (${resp.status}). Mungkin file rusak atau hilang.`);
+      }
+      const blob = await resp.blob();
+      if (!blob.size) {
+        throw new Error("File foto kosong atau rusak.");
+      }
+      const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
+      const safeName = (item.nama || "profil").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32) || "profil";
+      const file = new File([blob], `${safeName}.${ext}`, { type: blob.type || "image/jpeg" });
+      setCropTarget({ item, file });
+    } catch (e: unknown) {
+      setModalError(e instanceof Error ? e.message : "Gagal memuat foto untuk di-crop.");
+    } finally {
+      setCropLoading(false);
+      setCropStage("");
+    }
+  }
+
+  async function handleConfirmCrop(croppedFile: File) {
+    if (!cropTarget) return;
+    const targetItem = cropTarget.item;
+    setCropTarget(null);
+    setCropLoading(true);
+    setModalError(null);
+    setModalSuccess(null);
+
+    try {
+      setCropStage("Mengekstrak vektor wajah 128-d dari hasil crop...");
+      const extracted = await extractSingleFace(croppedFile, (st) => setCropStage(st));
+
+      setCropStage("Mengunggah foto hasil crop ke server...");
+      const presign = await apiFetch<{ key: string; uploadUrl: string; contentType: string; viewUrl: string }>(
+        "/api/upload/presign",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            filename: croppedFile.name || "admin-crop.jpg",
+            contentType: croppedFile.type || "image/jpeg",
+          }),
+        }
+      );
+
+      const putRes = await fetch(presign.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": croppedFile.type || "image/jpeg" },
+        body: croppedFile,
+      });
+      if (!putRes.ok) {
+        throw new Error("Gagal mengunggah foto hasil crop ke penyimpanan.");
+      }
+
+      setCropStage("Menyimpan foto & vektor wajah ke database...");
+      const saved = await apiFetch<{ ok: boolean; foto: string; enrolledAt: string }>(
+        `/api/face-audit/replace-photo/${targetItem.id}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            fotoUrl: presign.viewUrl,
+            faceEmbedding: extracted.embedding,
+          }),
+        }
+      );
+
+      setViewTarget((prev) =>
+        prev && prev.id === targetItem.id
+          ? {
+              ...prev,
+              foto: saved.foto,
+              hasFaceEmbedding: true,
+              faceEnrolledAt: saved.enrolledAt,
+              review: {
+                status: "ok",
+                mustReupload: false,
+                reason: null,
+                reasonCodes: [],
+                wajahJelas: null,
+                jarakIdeal: null,
+                pencahayaanTajam: null,
+                menghadapDepan: null,
+                bukanLayar: null,
+                checkedAt: saved.enrolledAt,
+                resolvedAt: saved.enrolledAt,
+              },
+            }
+          : prev
+      );
+      setModalSuccess("Foto berhasil di-crop, disimpan, dan vektor wajah 128-d aktif.");
+      await fetchData();
+    } catch (e: unknown) {
+      setModalError(
+        e instanceof Error
+          ? e.message
+          : "Gagal memproses hasil crop. Coba zoom lebih dekat ke wajah."
+      );
+    } finally {
+      setCropLoading(false);
+      setCropStage("");
     }
   }
 
@@ -496,6 +646,16 @@ export default function AdminFaceAuditPage() {
                         <div style={{ display: "inline-flex", gap: 6 }}>
                           <button
                             type="button"
+                            className="btn btn-ghost btn-sm"
+                            disabled={isBusy || batchRunning}
+                            onClick={() => openViewModal(item)}
+                            title="Lihat foto besar & bantu crop"
+                            style={{ fontSize: 11.5, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 4 }}
+                          >
+                            <Eye size={12} /> Lihat / Crop
+                          </button>
+                          <button
+                            type="button"
                             className="btn btn-primary btn-sm"
                             disabled={isBusy || batchRunning}
                             onClick={() => void handleRunSingle(item)}
@@ -582,6 +742,253 @@ export default function AdminFaceAuditPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal View Foto Besar + Bantu Crop */}
+      {viewTarget && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 1750, display: "grid", placeItems: "center", padding: 16, background: "rgba(15, 23, 42, 0.7)" }}
+          onClick={() => !cropLoading && setViewTarget(null)}
+        >
+          <div
+            className="modal"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: 460,
+              width: "100%",
+              padding: 0,
+              borderRadius: 18,
+              overflow: "hidden",
+              display: "grid",
+              maxHeight: "92vh",
+            }}
+          >
+            {/* Header */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                justifyContent: "space-between",
+                gap: 10,
+                padding: "14px 16px 12px",
+                borderBottom: "1px solid var(--line, #e2e8f0)",
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 15.5, fontWeight: 800, lineHeight: 1.25 }}>{viewTarget.nama}</div>
+                <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+                  {[viewTarget.nomorUnik, viewTarget.desaNama, viewTarget.kelompokNama].filter(Boolean).join(" · ") || "—"}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewTarget(null)}
+                disabled={cropLoading}
+                aria-label="Tutup"
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: "50%",
+                  border: "none",
+                  background: "#f1f5f9",
+                  color: "#475569",
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: cropLoading ? "not-allowed" : "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div style={{ padding: 16, display: "grid", gap: 12, overflowY: "auto" }}>
+              {/* Preview Foto Besar */}
+              <div
+                style={{
+                  width: "100%",
+                  aspectRatio: "1 / 1",
+                  maxHeight: 340,
+                  borderRadius: 14,
+                  overflow: "hidden",
+                  background: "#0f172a",
+                  border: "1px solid #cbd5e1",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <img
+                  src={viewTarget.foto}
+                  alt={viewTarget.nama}
+                  style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+                />
+              </div>
+
+              {/* Status Vektor & Audit */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                {viewTarget.hasFaceEmbedding ? (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5, fontWeight: 700, color: "#15803d", background: "#f0fdf4", border: "1px solid #bbf7d0", padding: "3px 9px", borderRadius: 999 }}>
+                    <CheckCircle2 size={13} /> Ada Vektor 128-d
+                  </span>
+                ) : (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5, fontWeight: 700, color: "#475569", background: "#f1f5f9", border: "1px solid #cbd5e1", padding: "3px 9px", borderRadius: 999 }}>
+                    <XCircle size={13} /> Belum Ada Vektor
+                  </span>
+                )}
+
+                {viewTarget.review?.mustReupload ? (
+                  <span style={{ fontSize: 11.5, fontWeight: 800, color: "#991b1b", background: "#fef2f2", border: "1px solid #fecaca", padding: "3px 9px", borderRadius: 999 }}>
+                    Wajib Upload Ulang
+                  </span>
+                ) : viewTarget.review?.status === "ok" ? (
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: "#15803d", background: "#f0fdf4", border: "1px solid #bbf7d0", padding: "3px 9px", borderRadius: 999 }}>
+                    Lolos Audit
+                  </span>
+                ) : null}
+
+                {(viewTarget.review?.reasonCodes || []).map((code) => (
+                  <span
+                    key={code}
+                    style={{ fontSize: 10.5, fontWeight: 700, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", padding: "2px 7px", borderRadius: 999 }}
+                  >
+                    {REASON_CODE_LABELS[code] || code}
+                  </span>
+                ))}
+              </div>
+
+              {viewTarget.review?.mustReupload && viewTarget.review.reason && (
+                <div style={{ padding: "8px 10px", borderRadius: 10, background: "#fef2f2", border: "1px solid #fecaca", color: "#7f1d1d", fontSize: 12, lineHeight: 1.45 }}>
+                  {viewTarget.review.reason}
+                </div>
+              )}
+
+              {/* Skor Kenari (jika ada) */}
+              {viewTarget.review &&
+                (viewTarget.review.wajahJelas !== null ||
+                  viewTarget.review.jarakIdeal !== null ||
+                  viewTarget.review.pencahayaanTajam !== null) && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, fontSize: 11, color: "#475569" }}>
+                    {viewTarget.review.wajahJelas !== null && (
+                      <span style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: "3px 8px" }}>
+                        Wajah Jelas: <b>{viewTarget.review.wajahJelas}</b>
+                      </span>
+                    )}
+                    {viewTarget.review.jarakIdeal !== null && (
+                      <span style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: "3px 8px" }}>
+                        Jarak: <b>{viewTarget.review.jarakIdeal}</b>
+                      </span>
+                    )}
+                    {viewTarget.review.pencahayaanTajam !== null && (
+                      <span style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: "3px 8px" }}>
+                        Cahaya: <b>{viewTarget.review.pencahayaanTajam}</b>
+                      </span>
+                    )}
+                    {viewTarget.review.menghadapDepan !== null && (
+                      <span style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: "3px 8px" }}>
+                        Depan: <b>{viewTarget.review.menghadapDepan}</b>
+                      </span>
+                    )}
+                  </div>
+                )}
+
+              {/* Status Proses Crop */}
+              {cropLoading && (
+                <div style={{ padding: "10px 12px", borderRadius: 10, background: "#f0fdfa", border: "1px solid #99f6e4", color: "#0f766e", fontSize: 12, fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}>
+                  <Loader2 size={15} className="animate-spin" style={{ flexShrink: 0 }} />
+                  <span>{cropStage || "Memproses foto..."}</span>
+                </div>
+              )}
+
+              {modalError && (
+                <div style={{ padding: "10px 12px", borderRadius: 10, background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: 12, display: "flex", gap: 8, alignItems: "flex-start" }}>
+                  <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <span>{modalError}</span>
+                </div>
+              )}
+
+              {modalSuccess && (
+                <div style={{ padding: "10px 12px", borderRadius: 10, background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#15803d", fontSize: 12, fontWeight: 700, display: "flex", gap: 8, alignItems: "center" }}>
+                  <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
+                  <span>{modalSuccess}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Footer Actions */}
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                padding: "12px 16px",
+                borderTop: "1px solid var(--line, #e2e8f0)",
+                background: "#f8fafc",
+              }}
+            >
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {viewTarget.review?.mustReupload ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={cropLoading || busyId === viewTarget.id || batchRunning}
+                    onClick={() => void handleClearFlag(viewTarget)}
+                    style={{ fontSize: 12 }}
+                  >
+                    Hapus Tanda
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={cropLoading || busyId === viewTarget.id || batchRunning}
+                    onClick={() => {
+                      setFlagTarget(viewTarget);
+                      setFlagReason("");
+                    }}
+                    style={{ fontSize: 12, color: "#b45309", display: "inline-flex", alignItems: "center", gap: 4 }}
+                  >
+                    <Flag size={13} /> Tandai Upload Ulang
+                  </button>
+                )}
+              </div>
+
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setViewTarget(null)}
+                  disabled={cropLoading}
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={cropLoading || batchRunning}
+                  onClick={() => void handleOpenCrop(viewTarget)}
+                  style={{ fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}
+                >
+                  <Crop size={14} /> Bantu Crop Foto
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Photo Cropper Modal */}
+      {cropTarget && (
+        <PhotoCropModal
+          file={cropTarget.file}
+          title={`Bantu Crop — ${cropTarget.item.nama}`}
+          subtitle="Zoom & posisikan wajah di tengah lingkaran agar vektor wajah 128-d bisa dibuat otomatis."
+          onCancel={() => setCropTarget(null)}
+          onConfirm={(croppedFile) => void handleConfirmCrop(croppedFile)}
+        />
       )}
     </div>
   );

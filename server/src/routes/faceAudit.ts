@@ -404,4 +404,68 @@ r.post("/flag/:generusId", async (c) => {
   return c.json({ success: true, mustReupload: Boolean(mustReupload), reason });
 });
 
+// POST /api/face-audit/replace-photo/:generusId — admin membantu crop & ganti foto profil + simpan vektor 128-d baru
+r.post("/replace-photo/:generusId", async (c) => {
+  const session = c.get("user" as any) as any;
+  if (!isAdminRole(session?.role)) return c.json({ error: "Akses hanya untuk admin" }, 403);
+
+  const generusId = c.req.param("generusId");
+  const body: any = await c.req.json().catch(() => ({}));
+  const db = getDb(c.env);
+
+  const target: any = await db.query.generus.findFirst({
+    where: and(eq(generus.id, generusId), isNull(generus.deletedAt)),
+  });
+  if (!target) return c.json({ error: "Generus tidak ditemukan" }, 404);
+  if (session.role === "admin_desa" && session.desaId && target.desaId !== session.desaId) {
+    return c.json({ error: "Di luar wilayah desa Anda" }, 403);
+  }
+  if (session.role === "admin_kelompok" && session.kelompokId && target.kelompokId !== session.kelompokId) {
+    return c.json({ error: "Di luar wilayah kelompok Anda" }, 403);
+  }
+
+  const cleanFoto = normalizeStoredImageUrl(body.fotoUrl);
+  if (!cleanFoto) {
+    return c.json({ error: "URL foto hasil crop tidak valid" }, 400);
+  }
+
+  const existsInR2 = await verifyStoredImageExistsInR2(c.env.R2_BUCKET, cleanFoto);
+  if (!existsInR2) {
+    return c.json({ error: "File foto hasil crop belum tersimpan di server. Coba ulangi." }, 400);
+  }
+
+  const parsedVec = parseEmbedding(body.faceEmbedding);
+  if (!parsedVec) {
+    return c.json({ error: "Vektor wajah 128-d tidak valid. Pastikan wajah terlihat jelas setelah di-crop." }, 400);
+  }
+
+  const nowIso = new Date().toISOString();
+  await db
+    .update(generus)
+    .set({
+      foto: cleanFoto,
+      faceEmbedding: JSON.stringify(parsedVec),
+      faceEnrolledAt: nowIso,
+      updatedAt: nowIso,
+    } as any)
+    .where(eq(generus.id, generusId));
+
+  await upsertFaceReview(db, {
+    generusId,
+    fotoUrl: cleanFoto,
+    status: "ok",
+    mustReupload: 0,
+    reason: null,
+    reasonCodes: [],
+    checkedBy: session.userId,
+  });
+
+  return c.json({
+    ok: true,
+    foto: cleanFoto,
+    enrolledAt: nowIso,
+    status: "ok",
+  });
+});
+
 export default r;
