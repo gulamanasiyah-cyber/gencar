@@ -878,18 +878,20 @@ export default function MemberHomePage({
           </div>
         )}
 
-        <SelfieVerifyModal
-          open={Boolean(pendingSelfie)}
-          kegiatanJudul={pendingSelfie?.kegiatanJudul}
-          submitting={selfieSubmitting}
-          serverError={selfieError}
-          onClose={() => {
-            setPendingSelfie(null);
-            setSelfieError(null);
-            resetScan();
-          }}
-          onSubmit={handleSelfieSubmit}
-        />
+        {features.selfiePresensi && pendingSelfie && (
+          <SelfieVerifyModal
+            open={Boolean(pendingSelfie)}
+            kegiatanJudul={pendingSelfie?.kegiatanJudul}
+            submitting={selfieSubmitting}
+            serverError={selfieError}
+            onClose={() => {
+              setPendingSelfie(null);
+              setSelfieError(null);
+              resetScan();
+            }}
+            onSubmit={handleSelfieSubmit}
+          />
+        )}
       </div>
 
       {/* 5. AGENDA TERDEKAT */}

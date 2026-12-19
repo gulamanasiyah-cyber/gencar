@@ -38,6 +38,7 @@ export default function MemberShell({
 
   const hasOwnFoto = Boolean(String(me.foto ?? "").trim());
   const flaggedReupload = Boolean(me.facePhotoReview?.mustReupload);
+  const requireFaceCheck = Boolean(features.selfiePresensi);
   const needsMandatoryFoto =
     user?.role === "generus" &&
     !fotoSaved &&
@@ -73,6 +74,10 @@ export default function MemberShell({
       setFotoErr("Pilih dan unggah foto profil terlebih dahulu.");
       return;
     }
+    if (requireFaceCheck && !mandatoryFace) {
+      setFotoErr("Verifikasi wajah pada foto profil belum selesai. Unggah ulang foto wajah yang jelas.");
+      return;
+    }
     setSavingFoto(true);
     setFotoErr(null);
     try {
@@ -80,8 +85,12 @@ export default function MemberShell({
         method: "PUT",
         body: JSON.stringify({
           foto: mandatoryFoto,
-          faceEmbedding: mandatoryFace?.embedding,
-          faceImageBase64: mandatoryFace?.imageBase64,
+          ...(requireFaceCheck && mandatoryFace
+            ? {
+                faceEmbedding: mandatoryFace.embedding,
+                faceImageBase64: mandatoryFace.imageBase64,
+              }
+            : {}),
         }),
       });
       setFotoSaved(true);
@@ -282,7 +291,7 @@ export default function MemberShell({
             <ProfilePhotoPicker
               value={mandatoryFoto}
               onChange={setMandatoryFoto}
-              requireFaceEnrollment
+              requireFaceEnrollment={requireFaceCheck}
               onFaceExtracted={setMandatoryFace}
               label="Foto Profil Sendiri (Wajah Jelas) *"
             />

@@ -5,6 +5,7 @@ import type { AchievementState } from "./types";
 import { AVATARS, isAvatarUnlocked, avatarUnlockProgress, resolveGender, isAvatarGenderMismatch, type AvatarGender } from "./avatarCatalog";
 import { uploadImageDirect } from "../../lib/storage";
 import { apiFetch } from "../../lib/api";
+import { useFeatureFlags } from "../../lib/featureFlags";
 import {
   extractSingleFace,
   formatMB,
@@ -14,6 +15,15 @@ import {
 } from "../../lib/faceApi";
 import { PhotoCropModal } from "../../components/PhotoCropModal";
 
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Gagal membaca file foto."));
+    reader.readAsDataURL(file);
+  });
+}
+
 type Props = {
   me: MemberIdentity;
   achievements: AchievementState[];
@@ -22,6 +32,8 @@ type Props = {
 };
 
 export default function AvatarPicker({ me, achievements, onClose, onPick }: Props) {
+  const { features } = useFeatureFlags();
+  const requireFaceCheck = Boolean(features.selfiePresensi);
   const initialGender: AvatarGender | null = (me.jenisKelamin as AvatarGender | null) ?? resolveGender(me) ?? null;
   const [gender, setGender] = useState<AvatarGender>("cowok");
   const genderLocked = Boolean(initialGender);
@@ -35,8 +47,9 @@ export default function AvatarPicker({ me, achievements, onClose, onPick }: Prop
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (!requireFaceCheck) return;
     return subscribeFaceModelProgress(setModelState);
-  }, []);
+  }, [requireFaceCheck]);
 
   const list = useMemo(() => AVATARS.filter((a) => a.gender === displayGender), [displayGender]);
 
@@ -60,35 +73,44 @@ export default function AvatarPicker({ me, achievements, onClose, onPick }: Prop
 
   const processCroppedFile = async (file: File) => {
     setUploadStatus("uploading");
-    setStage("Menyiapkan verifikasi wajah...");
+    setStage(requireFaceCheck ? "Menyiapkan verifikasi wajah..." : "Mengunggah foto profil...");
     setErrorMessage(null);
     try {
-      // 1. Ekstrak embedding wajah 128-dim di browser + cek kejelasan via Kenari
-      const extracted = await extractSingleFace(file, (s) => setStage(s));
-      setStage("Memeriksa kejelasan wajah (Kenari AI)...");
-      await apiFetch("/api/face/check-quality", {
-        method: "POST",
-        body: JSON.stringify({ imageBase64: extracted.imageBase64 }),
-      });
+      let extracted: { embedding: number[]; imageBase64: string } | null = null;
+      if (requireFaceCheck) {
+        // 1. Ekstrak embedding wajah 128-dim di browser + cek kejelasan via Kenari
+        extracted = await extractSingleFace(file, (s) => setStage(s));
+        setStage("Memeriksa kejelasan wajah (Kenari AI)...");
+        await apiFetch("/api/face/check-quality", {
+          method: "POST",
+          body: JSON.stringify({ imageBase64: extracted.imageBase64 }),
+        });
+      }
 
       // 2. Upload foto ke R2 (atau fallback base64)
       setStage("Mengunggah foto ke R2...");
-      let finalUrl = extracted.imageBase64;
+      let finalUrl = extracted?.imageBase64 ?? "";
       try {
         const result = await uploadImageDirect(file);
         finalUrl = result.viewUrl;
       } catch {
-        // pakai dataUrl 512px dari extracted
+        if (!finalUrl) {
+          finalUrl = await fileToDataUrl(file);
+        }
       }
 
-      // 3. Simpan foto + faceEmbedding ke D1
-      setStage("Menyimpan profil & data wajah...");
+      // 3. Simpan foto (+ faceEmbedding jika selfiePresensi aktif) ke D1
+      setStage(requireFaceCheck ? "Menyimpan profil & data wajah..." : "Menyimpan foto profil...");
       await apiFetch("/api/profile", {
         method: "PUT",
         body: JSON.stringify({
           foto: finalUrl,
-          faceEmbedding: extracted.embedding,
-          faceImageBase64: extracted.imageBase64,
+          ...(extracted
+            ? {
+                faceEmbedding: extracted.embedding,
+                faceImageBase64: extracted.imageBase64,
+              }
+            : {}),
         }),
       });
 
@@ -232,7 +254,7 @@ export default function AvatarPicker({ me, achievements, onClose, onPick }: Prop
         {/* MODAL STATUS / LOADING OVERLAY */}
         {uploadStatus === "uploading" && (
           <div style={{ position: "absolute", inset: 0, background: "rgba(255,255,255,0.94)", backdropFilter: "blur(4px)", borderRadius: 24, zIndex: 80, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, padding: 24, textAlign: "center" }}>
-            {modelState.status === "loading" ? (
+            {requireFaceCheck && modelState.status === "loading" ? (
               <>
                 <div style={{ width: 46, height: 46, borderRadius: "50%", background: "#ccfbf1", display: "grid", placeItems: "center", color: "#0f766e" }}>
                   <Download size={22} style={{ animation: "pulse 1.4s ease-in-out infinite" }} />

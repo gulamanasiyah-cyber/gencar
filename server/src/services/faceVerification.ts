@@ -7,17 +7,20 @@ export type FaceQualityResult = {
   pencahayaanTajam: number | null;
   menghadapDepan: number | null;
   bukanLayar: number | null;
+  menutupAurat: number | null;
   reason?: string;
   reasonCodes?: string[];
 };
 
 export const FACE_EMBEDDING_DIM = 128;
-export const FACE_MATCH_MAX_DISTANCE = 0.45;
+// Kalibrasi threshold untuk @vladmandic/face-api ResNet-34 128-d (default library 0.60; 0.50 tetap ketat namun toleran terhadap variasi cahaya malam/kamera HP)
+export const FACE_MATCH_MAX_DISTANCE = 0.50;
 export const FACE_QUALITY_MIN_SCORE = 0.65;
 export const FACE_DISTANCE_MIN_SCORE = 0.60;
 export const FACE_LIGHTING_MIN_SCORE = 0.60;
 export const FACE_POSE_MIN_SCORE = 0.60;
 export const FACE_REAL_MIN_SCORE = 0.55;
+export const FACE_AURAT_MIN_SCORE = 0.60;
 
 export function parseEmbedding(raw: unknown): number[] | null {
   let arr: unknown = raw;
@@ -64,8 +67,8 @@ export function stripDataUrlPrefix(input: string): { format: "jpg" | "png"; base
 
 /**
  * Validasi kualitas & kejelasan wajah melalui Kenari System One (jev-1-14).
- * Menilai 5 aspek: kejelasan wajah, jarak (tidak kejauhan/terpotong), ketajaman & cahaya,
- * arah hadap kamera, serta keaslian (bukan layar/cetakan/kartun).
+ * Menilai 6 aspek: kejelasan wajah, jarak (tidak kejauhan/terpotong), ketajaman & cahaya,
+ * arah hadap kamera, keaslian (bukan layar/cetakan/kartun), serta kesopanan/menutup aurat.
  */
 export async function verifyFaceQualityWithKenari(
   env: Record<string, unknown>,
@@ -77,6 +80,7 @@ export async function verifyFaceQualityWithKenari(
     pencahayaanTajam: null,
     menghadapDepan: null,
     bukanLayar: null,
+    menutupAurat: null,
   };
   const apiKey = typeof env?.LLM_API_KEY === "string" ? env.LLM_API_KEY.trim() : "";
   if (!apiKey) {
@@ -93,6 +97,7 @@ export async function verifyFaceQualityWithKenari(
       pencahayaanTajam: 0,
       menghadapDepan: 0,
       bukanLayar: 0,
+      menutupAurat: 0,
       reason: "Format foto tidak valid untuk pemeriksaan wajah.",
     };
   }
@@ -152,6 +157,11 @@ export async function verifyFaceQualityWithKenari(
             instructions:
               "Apakah foto ini adalah foto wajah manusia asli (bukan memfoto layar HP/monitor, bukan foto cetakan, dan bukan kartun/anime/ilustrasi/filter berlebihan)?",
           },
+          menutup_aurat: {
+            type: "noul",
+            instructions:
+              "Apakah orang di foto berpakaian sopan dan menutup aurat (tidak memperlihatkan aurat: bagi perempuan wajib berhijab/kerudung menutup rambut, leher, dan dada dengan pakaian sopan tertutup; bagi laki-laki berpakaian sopan tertutup, tidak bertelanjang dada, tidak memakai kaus tanpa lengan/singlet terbuka, dan tidak memperlihatkan bagian tubuh yang terbuka tidak pantas)?",
+          },
         },
       }),
       signal: controller.signal,
@@ -172,6 +182,7 @@ export async function verifyFaceQualityWithKenari(
       pencahayaanTajam: readNoul("pencahayaan_tajam"),
       menghadapDepan: readNoul("menghadap_depan"),
       bukanLayar: readNoul("bukan_layar"),
+      menutupAurat: readNoul("menutup_aurat"),
     };
 
     const reasons: string[] = [];
@@ -180,6 +191,13 @@ export async function verifyFaceQualityWithKenari(
     if (scores.bukanLayar !== null && scores.bukanLayar < FACE_REAL_MIN_SCORE) {
       reasonCodes.push("not_real_face");
       reasons.push("Foto terdeteksi bukan foto wajah asli (layar/cetakan/kartun/ilustrasi).");
+    }
+
+    if (scores.menutupAurat !== null && scores.menutupAurat < FACE_AURAT_MIN_SCORE) {
+      reasonCodes.push("aurat_terbuka");
+      reasons.push(
+        "Foto terdeteksi memperlihatkan aurat atau pakaian kurang sopan/terbuka. Gunakan foto berpakaian sopan dan menutup aurat."
+      );
     }
 
     if (scores.jarakIdeal !== null && scores.jarakIdeal < FACE_DISTANCE_MIN_SCORE) {

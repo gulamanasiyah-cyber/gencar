@@ -66,6 +66,7 @@ const REASON_CODE_LABELS: Record<string, string> = {
   cropped: "Wajah Terpotong",
   tilted: "Wajah Miring",
   not_real_face: "Bukan Foto Asli",
+  aurat_terbuka: "Aurat Terbuka / Tidak Sopan",
   file_missing: "File Rusak / Hilang",
   manual_flag: "Ditandai Admin",
 };

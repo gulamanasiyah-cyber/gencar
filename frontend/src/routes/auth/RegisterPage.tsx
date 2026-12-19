@@ -11,6 +11,7 @@ import { GoogleIcon } from "../../components/GoogleIcon";
 import { requestGoogleAuth } from "../../lib/googleAuth";
 import { Select } from "../../components/Select";
 import { ProfilePhotoPicker } from "../../components/ProfilePhotoPicker";
+import { useFeatureFlags } from "../../lib/featureFlags";
 import { PEKERJAAN_GROUPS } from "../../../../shared/pekerjaan";
 import {
   kelasSmpEnum,
@@ -46,6 +47,8 @@ type RegisteredMember = {
 export default function RegisterPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const { features } = useFeatureFlags();
+  const requireFaceCheck = Boolean(features.selfiePresensi);
   const token = (params.get("invite") || "").trim();
 
   // Stepper state (1: Identitas & Profesi, 2: Domisili & Akun, 3: Ringkasan & Konfirmasi)
@@ -218,7 +221,7 @@ export default function RegisterPage() {
   // Validations per step
   const needAsal = form.kategoriMudaMudi === "perantauan" && !form.asalDaerah.trim();
   const canNext1 =
-    Boolean(form.foto && faceData) &&
+    Boolean(form.foto && (!requireFaceCheck || faceData)) &&
     form.nama.trim().length >= 2 &&
     form.namaAyah.trim().length >= 2 &&
     form.namaIbu.trim().length >= 2 &&
@@ -246,8 +249,12 @@ export default function RegisterPage() {
 
   async function handleRegister() {
     if (saving) return;
-    if (!form.foto || !faceData) {
-      setSaveErr("Foto profil dengan verifikasi wajah wajib diunggah pada langkah 1.");
+    if (!form.foto || (requireFaceCheck && !faceData)) {
+      setSaveErr(
+        requireFaceCheck
+          ? "Foto profil dengan verifikasi wajah wajib diunggah pada langkah 1."
+          : "Foto profil wajib diunggah pada langkah 1."
+      );
       return;
     }
     if (!form.nama.trim() || !form.namaAyah.trim() || !form.namaIbu.trim() || !form.tempatLahir.trim() || !form.tanggalLahir || !form.noTelp.trim()) {
@@ -284,8 +291,12 @@ export default function RegisterPage() {
         body: JSON.stringify({
           token,
           foto: form.foto || undefined,
-          faceEmbedding: faceData.embedding,
-          faceImageBase64: faceData.imageBase64,
+          ...(requireFaceCheck && faceData
+            ? {
+                faceEmbedding: faceData.embedding,
+                faceImageBase64: faceData.imageBase64,
+              }
+            : {}),
           nama: form.nama.trim(),
           namaAyah: form.namaAyah.trim(),
           namaIbu: form.namaIbu.trim(),
@@ -670,7 +681,7 @@ export default function RegisterPage() {
                     onChange={(v) => setForm({ ...form, foto: v })}
                     inviteToken={token}
                     label="Foto Profil (Wajib Wajah Jelas) *"
-                    requireFaceEnrollment
+                    requireFaceEnrollment={requireFaceCheck}
                     onFaceExtracted={setFaceData}
                   />
 

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { DEFAULT_FEATURE_FLAGS, type FeatureFlags } from "../../../shared/featureFlags";
 import { apiFetch } from "./api";
+import { setFaceRecognitionFeatureEnabled } from "./faceApi";
 
 type FeatureFlagsContextValue = {
   features: FeatureFlags;
@@ -52,6 +53,10 @@ export function FeatureFlagsProvider({ children }: { children: React.ReactNode }
       setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    setFaceRecognitionFeatureEnabled(Boolean(features.selfiePresensi));
+  }, [features.selfiePresensi]);
 
   useEffect(() => {
     void refresh();

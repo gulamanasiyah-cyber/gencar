@@ -708,6 +708,7 @@ r.put("/profile", requireAuth(), async (c) => {
         gUpdate.dapukan = null;
       }
     }
+    let fotoChangedWithoutEmbedding = false;
     if (body.foto !== undefined) {
       const normalizedFoto = normalizeStoredImageUrl(body.foto);
       if (normalizedFoto && typeof body.faceImageBase64 === "string" && body.faceImageBase64.trim()) {
@@ -725,6 +726,16 @@ r.put("/profile", requireAuth(), async (c) => {
       if (!normalizedFoto && body.faceEmbedding === undefined) {
         gUpdate.faceEmbedding = null;
         gUpdate.faceEnrolledAt = null;
+      } else if (normalizedFoto && body.faceEmbedding === undefined) {
+        // Jika member upload foto baru tanpa faceEmbedding (mis. saat selfiePresensi nonaktif),
+        // kosongkan vektor lama agar tidak mismatch dan biarkan admin scan di /admin/face-audit.
+        const existingGen: any = await db.query.generus.findFirst({ where: eq(generus.id, user.generusId) });
+        const prevFoto = normalizeStoredImageUrl(existingGen?.foto);
+        if (normalizedFoto !== prevFoto) {
+          gUpdate.faceEmbedding = null;
+          gUpdate.faceEnrolledAt = null;
+          fotoChangedWithoutEmbedding = true;
+        }
       }
     }
     if (body.faceEmbedding !== undefined) {
@@ -787,6 +798,24 @@ r.put("/profile", requireAuth(), async (c) => {
             .set({
               fotoUrl: gUpdate.foto ?? undefined,
               status: "ok",
+              mustReupload: 0,
+              reason: null,
+              reasonCodes: null,
+              resolvedAt: nowIso,
+              updatedAt: nowIso,
+            } as any)
+            .where(eq(facePhotoReviews.generusId, user.generusId));
+        } catch {}
+      } else if (fotoChangedWithoutEmbedding && typeof gUpdate.foto === "string" && gUpdate.foto.length > 0) {
+        // Saat fitur absen wajah nonaktif, member upload ulang foto baru tanpa scan di browser:
+        // buka blokir modal wajib upload ulang, tetapi tandai pending agar admin bisa scan di /admin/face-audit.
+        try {
+          const nowIso = new Date().toISOString();
+          await db
+            .update(facePhotoReviews)
+            .set({
+              fotoUrl: gUpdate.foto,
+              status: "pending",
               mustReupload: 0,
               reason: null,
               reasonCodes: null,

@@ -406,9 +406,13 @@ app.post("/api/auth/invite/register", async (c) => {
   if (!foto || !String(foto).trim()) {
     return c.json({ error: "Foto profil wajah jelas wajib diunggah saat pendaftaran." }, 400);
   }
+  const { getFeatureFlags } = await import("./utils/featureFlags");
+  const flags = await getFeatureFlags(c.env as any);
+  const requireSelfie = Boolean(flags.selfiePresensi);
+
   const { parseEmbedding, verifyFaceQualityWithKenari } = await import("./services/faceVerification");
   const parsedFaceEmbedding = parseEmbedding(faceEmbedding);
-  if (!parsedFaceEmbedding) {
+  if (requireSelfie && !parsedFaceEmbedding) {
     return c.json({ error: "Verifikasi wajah pada foto profil belum selesai atau tidak valid. Unggah ulang foto wajah yang jelas." }, 400);
   }
   if (typeof faceImageBase64 === "string" && faceImageBase64.trim()) {
@@ -512,16 +516,14 @@ app.post("/api/auth/invite/register", async (c) => {
     hobiDetail: hobiDetail || null,
     avatarId: avatarId || null,
     foto: foto || null,
-    faceEmbedding: JSON.stringify(parsedFaceEmbedding),
-    faceEnrolledAt: new Date().toISOString(),
+    faceEmbedding: parsedFaceEmbedding ? JSON.stringify(parsedFaceEmbedding) : null,
+    faceEnrolledAt: parsedFaceEmbedding ? new Date().toISOString() : null,
     desaId: finalDesaId,
     kelompokId: finalKelompokId,
     isGenerus: 1,
     createdBy: invite.created_by,
   } as any);
 
-  const { getFeatureFlags } = await import("./utils/featureFlags");
-  const flags = await getFeatureFlags(c.env as any);
   const needsApproval = Boolean(flags.registrationApproval);
 
   const userId = crypto.randomUUID();

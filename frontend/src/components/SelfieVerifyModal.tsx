@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, CheckCircle2, Download, Eye, Loader2, RefreshCw, ShieldCheck, X, AlertTriangle } from "lucide-react";
 import {
-  extractSingleFace,
+  extractMultiFrameLiveFace,
   formatMB,
   getFaceModelLoadState,
   inspectLiveFaceFrame,
@@ -10,6 +10,7 @@ import {
   type FaceModelLoadState,
   type LivenessChallenge,
 } from "../lib/faceApi";
+import { useFeatureFlags } from "../lib/featureFlags";
 
 export type SelfieVerifyPayload = {
   faceEmbedding: number[];
@@ -47,6 +48,8 @@ export function SelfieVerifyModal({
   onClose,
   onSubmit,
 }: Props) {
+  const { features } = useFeatureFlags();
+  const selfieEnabled = Boolean(features.selfiePresensi);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -82,7 +85,7 @@ export function SelfieVerifyModal({
 
   // Lazy-load model wajah + nyalakan kamera depan saat modal dibuka (wajib live camera, tanpa galeri)
   useEffect(() => {
-    if (!open) return;
+    if (!open || !selfieEnabled) return;
     let active = true;
     setLocalErr(null);
     setCameraErr(null);
@@ -142,7 +145,7 @@ export function SelfieVerifyModal({
         streamRef.current = null;
       }
     };
-  }, [open, cameraAttempt, resetLiveness]);
+  }, [open, selfieEnabled, cameraAttempt, resetLiveness]);
 
   const captureFromLiveVideo = useCallback(async () => {
     const video = videoRef.current;
@@ -159,7 +162,9 @@ export function SelfieVerifyModal({
     setLocalErr(null);
     setLivenessPhase("passed");
     try {
-      const extracted = await extractSingleFace(video, (s) => setStage(s));
+      // Beri jeda singkat agar gerakan kepala benar-benar stabil sebelum multi-frame sampling
+      await new Promise((r) => setTimeout(r, 140));
+      const extracted = await extractMultiFrameLiveFace(video, (s) => setStage(s), 3);
       setPreviewUrl(extracted.imageBase64);
       setStage("Memverifikasi wajah & kejelasan foto...");
       await onSubmit({
@@ -180,7 +185,7 @@ export function SelfieVerifyModal({
 
   // Active liveness loop: mendeteksi kedipan mata atau toleh kepala langsung dari live stream
   useEffect(() => {
-    if (!open || !cameraReady || !modelReady || previewUrl || busy || submitting || serverError) {
+    if (!open || !selfieEnabled || !cameraReady || !modelReady || previewUrl || busy || submitting || serverError) {
       return;
     }
 
@@ -197,6 +202,10 @@ export function SelfieVerifyModal({
           setLivenessHint("Posisikan wajah di dalam oval...");
         } else if (stats.faceCount > 1) {
           setLivenessHint("Hanya boleh 1 wajah di kamera.");
+        } else if (stats.tooDark) {
+          setLivenessHint("Cahaya terlalu gelap. Cari tempat sedikit lebih terang...");
+        } else if (stats.tooFar) {
+          setLivenessHint("Mendekat sedikit agar wajah memenuhi oval...");
         } else if (stats.ear !== null && stats.yawRatio !== null) {
           const { ear, yawRatio } = stats;
           const isFacingCenter = yawRatio >= 0.41 && yawRatio <= 0.59;
@@ -277,9 +286,9 @@ export function SelfieVerifyModal({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [open, cameraReady, modelReady, previewUrl, busy, submitting, serverError, challenge, captureFromLiveVideo]);
+  }, [open, selfieEnabled, cameraReady, modelReady, previewUrl, busy, submitting, serverError, challenge, captureFromLiveVideo]);
 
-  if (!open) return null;
+  if (!open || !selfieEnabled) return null;
 
   const displayError = localErr || serverError;
   const isWorking = busy || submitting;

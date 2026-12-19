@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Camera, CheckCircle2, Download, Loader2, Trash2, Upload } from "lucide-react";
 import { uploadImageDirect, uploadImageWithInvite } from "../lib/storage";
 import { apiFetch } from "../lib/api";
+import { useFeatureFlags } from "../lib/featureFlags";
 import {
   extractSingleFace,
   formatMB,
@@ -51,6 +52,8 @@ export function ProfilePhotoPicker({
   requireFaceEnrollment?: boolean;
   onFaceExtracted?: (data: { embedding: number[]; imageBase64: string } | null) => void;
 }) {
+  const { features } = useFeatureFlags();
+  const effectiveRequireFace = Boolean(requireFaceEnrollment && features.selfiePresensi);
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [stage, setStage] = useState<string | null>(null);
@@ -65,8 +68,9 @@ export function ProfilePhotoPicker({
   }, [value]);
 
   useEffect(() => {
+    if (!effectiveRequireFace) return;
     return subscribeFaceModelProgress(setModelState);
-  }, []);
+  }, [effectiveRequireFace]);
 
   async function handleFile(file: File) {
     if (!file.type.startsWith("image/")) {
@@ -82,7 +86,7 @@ export function ProfilePhotoPicker({
     setUploading(true);
     try {
       let extracted: { embedding: number[]; imageBase64: string } | null = null;
-      if (requireFaceEnrollment) {
+      if (effectiveRequireFace) {
         const resFace = await extractSingleFace(file, (s) => setStage(s));
         setStage("Memeriksa kejelasan wajah (Kenari AI)...");
         await apiFetch("/api/face/check-quality", {
@@ -194,7 +198,7 @@ export function ProfilePhotoPicker({
                   ? "Foto profil terpilih"
                   : "Unggah foto profil (JPG/PNG/WebP)"}
           </div>
-          {uploading && requireFaceEnrollment && modelState.status === "loading" && (
+          {uploading && effectiveRequireFace && modelState.status === "loading" && (
             <div style={{ display: "grid", gap: 5, marginTop: 2 }}>
               <div
                 style={{
@@ -282,7 +286,7 @@ export function ProfilePhotoPicker({
           file={cropFile}
           title="Potong Foto Profil"
           subtitle={
-            requireFaceEnrollment
+            effectiveRequireFace
               ? "Geser & perbesar agar wajah berada di tengah lingkaran dan jelas untuk verifikasi."
               : "Geser & perbesar untuk menyesuaikan foto profil."
           }
