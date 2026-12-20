@@ -1,5 +1,5 @@
 // Gencar v2 Service Worker — App Shell, Static Assets & Face-API Model Caching
-const CACHE_NAME = "gencar-static-v1";
+const CACHE_NAME = "gencar-static-v2";
 const MODEL_CACHE = "gencar-models-v1";
 
 const PRECACHE_URLS = [
@@ -76,16 +76,33 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for navigation (SPA HTML) with fallback to cached "/"
+  // Network-first for navigation (SPA HTML) with automatic fallback to "/" on 404/offline
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req).catch(async () => {
-        const cached = await caches.match("/");
-        return cached || new Response("Offline — periksa koneksi internet Anda.", {
-          status: 503,
-          headers: { "Content-Type": "text/plain; charset=utf-8" },
-        });
-      })
+      (async () => {
+        try {
+          const res = await fetch(req, { cache: "no-store" });
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put("/", copy)).catch(() => undefined);
+            return res;
+          }
+          // Jika deep-link mengembalikan 404 dari edge/proxy, muat app shell "/" dari network
+          const shellRes = await fetch("/", { cache: "no-store" });
+          if (shellRes.ok) {
+            const copy = shellRes.clone();
+            caches.open(CACHE_NAME).then((c) => c.put("/", copy)).catch(() => undefined);
+            return shellRes;
+          }
+          return res;
+        } catch {
+          const cached = await caches.match("/");
+          return cached || new Response("Offline — periksa koneksi internet Anda.", {
+            status: 503,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          });
+        }
+      })()
     );
   }
 });

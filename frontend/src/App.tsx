@@ -3673,7 +3673,6 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
       .then((j: unknown) => {
         const arr = Array.isArray(j) ? j as { id: number; nama: string }[] : (j && typeof j === "object" && Array.isArray((j as { desa?: unknown[] }).desa) ? (j as { desa: { id: number; nama: string }[] }).desa : []);
         setDesaOpts(arr);
-        if (arr.length > 0) setForm((prev) => ({ ...prev, desa: arr[0].nama }));
       })
       .catch(() => {});
     void apiFetch<{ id: number; nama: string; desaId: number }[]>("/api/auth/kelompok")
@@ -3681,7 +3680,6 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
         if (Array.isArray(j)) {
           const arr = j as { id: number; nama: string; desaId: number }[];
           setKelompokOpts(arr);
-          if (arr.length > 0) setForm((prev) => ({ ...prev, kelompok: arr[0].nama }));
         }
       })
       .catch(() => {});
@@ -3696,10 +3694,10 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
     return () => document.removeEventListener("mousedown", handler);
   }, [pekerjaanOpen]);
 
-  const filteredKelompok = kelompokOpts.filter((k) => {
-    const desa = desaOpts.find((d) => d.nama === form.desa);
-    return desa ? k.desaId === desa.id : true;
-  });
+  const selectedDesa = desaOpts.find((d) => d.nama === form.desa);
+  const filteredKelompok = selectedDesa
+    ? kelompokOpts.filter((k) => k.desaId === selectedDesa.id)
+    : [];
 
   function handleJenjangChange(next: Jenjang) {
     if (next === "Generus") {
@@ -3901,7 +3899,11 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
                 value={form.desa}
                 onChange={(v) => setForm({ ...form, desa: v, kelompok: "" })}
                 ariaLabel="Desa"
-                options={desaOpts.map((d) => ({ value: d.nama, label: d.nama }))}
+                placeholder="— Pilih Desa —"
+                options={[
+                  { value: "", label: form.desa ? "— Kosongkan Desa —" : "— Pilih Desa —" },
+                  ...desaOpts.map((d) => ({ value: d.nama, label: d.nama })),
+                ]}
               />
             </div>
             <div className="field"><label>Kelompok</label>
@@ -3909,7 +3911,16 @@ function AddMemberModal({ onClose, onSave }: { onClose: () => void; onSave: (m: 
                 value={form.kelompok}
                 onChange={(v) => setForm({ ...form, kelompok: v })}
                 ariaLabel="Kelompok"
-                options={filteredKelompok.map((k) => ({ value: k.nama, label: k.nama }))}
+                disabled={!form.desa}
+                placeholder={form.desa ? "— Pilih Kelompok —" : "Pilih desa terlebih dahulu"}
+                options={
+                  form.desa
+                    ? [
+                        { value: "", label: form.kelompok ? "— Kosongkan Kelompok —" : "— Pilih Kelompok —" },
+                        ...filteredKelompok.map((k) => ({ value: k.nama, label: k.nama })),
+                      ]
+                    : []
+                }
               />
             </div>
           </div>
@@ -4493,10 +4504,33 @@ function EditMemberModal({ member, onClose, onSaved }: { member: Member; onClose
         {!form.isOrtuSama && <div className="field"><label>Domisili Ortu</label><textarea rows={2} value={form.domisiliOrtu} onChange={(e) => setForm({ ...form, domisiliOrtu: e.target.value })} placeholder="Alamat ortu jika berbeda" /></div>}
         <div className="form-grid-2">
           <div className="field"><label>Desa</label>
-            <Select value={form.desa} onChange={(v) => setForm({ ...form, desa: v, kelompok: "" })} options={desaOpts.map((d) => ({ value: d.nama, label: d.nama }))} ariaLabel="Desa" />
+            <Select
+              value={form.desa}
+              onChange={(v) => setForm({ ...form, desa: v, kelompok: "" })}
+              placeholder="— Pilih Desa —"
+              options={[
+                { value: "", label: form.desa ? "— Kosongkan Desa —" : "— Pilih Desa —" },
+                ...desaOpts.map((d) => ({ value: d.nama, label: d.nama })),
+              ]}
+              ariaLabel="Desa"
+            />
           </div>
           <div className="field"><label>Kelompok</label>
-            <Select value={form.kelompok} onChange={(v) => setForm({ ...form, kelompok: v })} options={kelompokOpts.filter((k) => { const d = desaOpts.find((x) => x.nama === form.desa); return d ? k.desaId === d.id : true; }).map((k) => ({ value: k.nama, label: k.nama }))} ariaLabel="Kelompok" />
+            <Select
+              value={form.kelompok}
+              onChange={(v) => setForm({ ...form, kelompok: v })}
+              disabled={!form.desa}
+              placeholder={form.desa ? "— Pilih Kelompok —" : "Pilih desa terlebih dahulu"}
+              options={
+                form.desa
+                  ? [
+                      { value: "", label: form.kelompok ? "— Kosongkan Kelompok —" : "— Pilih Kelompok —" },
+                      ...kelompokOpts.filter((k) => { const d = desaOpts.find((x) => x.nama === form.desa); return d ? k.desaId === d.id : false; }).map((k) => ({ value: k.nama, label: k.nama })),
+                    ]
+                  : []
+              }
+              ariaLabel="Kelompok"
+            />
           </div>
         </div>
         {saveErr && <div style={{ color: "var(--red, #dc2626)", fontSize: 13 }}>{saveErr}</div>}
@@ -7385,32 +7419,63 @@ function mapMemberStats(s: any): MemberKehadiran {
 
 export default function App({ initialMode }: { initialMode?: "admin" | "member" } = {}) {
   const { user, logout } = useAuth();
-  const { features } = useFeatureFlags();
+  const { features, loading: featuresLoading } = useFeatureFlags();
   const navigate = useNavigate();
   const location = useLocation();
   const role: AdminRole = (user?.role as AdminRole | undefined) ?? "admin_kelompok";
   const [_mode, _setMode] = useState<"admin" | "member">(initialMode ?? "member");
   void _mode; void _setMode;
-  const isFaceAuditPath = (pathname: string) => /^\/admin\/face-audit(?:\/|$)/.test(pathname);
-  const [page, setPageState] = useState(() => (isFaceAuditPath(location.pathname) ? "face-audit" : "anggota"));
+  const ADMIN_PAGE_KEYS = new Set([
+    "anggota", "kegiatan", "absensi", "face-audit", "pengajuan", "pengumuman",
+    "popups", "errors", "komunitas", "loker", "lapak", "users", "wilayah",
+    "pengaturan", "qr", "cms", "pengurus", "tickets", "statistik",
+  ]);
+  const MEMBER_PAGE_KEYS = new Set<MemberPageKey>([
+    "beranda", "komunitas", "pekerjaan", "profil", "statistik", "tickets",
+  ]);
+  const resolveAdminPageFromPath = (pathname: string): string => {
+    const m = pathname.match(/^\/admin\/([^/]+)/);
+    const seg = m?.[1]?.toLowerCase() ?? "";
+    if (seg === "pengurus") return "cms";
+    return ADMIN_PAGE_KEYS.has(seg) ? seg : "anggota";
+  };
+  const resolveMemberPageFromPath = (pathname: string): MemberPageKey => {
+    const m = pathname.match(/^\/member\/([^/]+)/);
+    const seg = (m?.[1]?.toLowerCase() ?? "") as MemberPageKey;
+    return MEMBER_PAGE_KEYS.has(seg) ? seg : "beranda";
+  };
+
+  const [page, setPageState] = useState(() => resolveAdminPageFromPath(location.pathname));
   const setPage = (next: string) => {
-    setPageState(next);
-    if (next === "face-audit") {
-      if (!isFaceAuditPath(location.pathname)) navigate("/admin/face-audit");
-    } else if (isFaceAuditPath(location.pathname)) {
-      navigate("/admin");
+    const normalized = next === "pengurus" ? "cms" : next;
+    setPageState(normalized);
+    const targetPath = normalized === "anggota" ? "/admin" : `/admin/${normalized}`;
+    if (location.pathname !== targetPath) {
+      navigate(targetPath);
     }
   };
 
   useEffect(() => {
-    if (isFaceAuditPath(location.pathname)) {
-      setPageState("face-audit");
-    } else if (location.pathname === "/admin" || location.pathname === "/admin/") {
-      setPageState((prev) => (prev === "face-audit" ? "anggota" : prev));
+    if (location.pathname.startsWith("/admin")) {
+      const next = resolveAdminPageFromPath(location.pathname);
+      setPageState((prev) => (prev === next ? prev : next));
     }
   }, [location.pathname]);
   const [absensiTargetKegiatanId, setAbsensiTargetKegiatanId] = useState<string | null>(null);
-  const [memberPage, setMemberPage] = useState<MemberPageKey>("beranda");
+  const [memberPage, setMemberPageState] = useState<MemberPageKey>(() => resolveMemberPageFromPath(location.pathname));
+  const setMemberPage = (next: MemberPageKey) => {
+    setMemberPageState(next);
+    const targetPath = next === "beranda" ? "/member" : `/member/${next}`;
+    if (location.pathname !== targetPath) {
+      navigate(targetPath);
+    }
+  };
+  useEffect(() => {
+    if (location.pathname.startsWith("/member")) {
+      const next = resolveMemberPageFromPath(location.pathname);
+      setMemberPageState((prev) => (prev === next ? prev : next));
+    }
+  }, [location.pathname]);
   const [me, setMe] = useState<MemberIdentity | null>(null);
   const [stat, setStat] = useState<MemberKehadiran | null>(null);
   const [memberKegiatanList, setMemberKegiatanList] = useState<MemberKegiatan[]>([]);
@@ -7419,23 +7484,25 @@ export default function App({ initialMode }: { initialMode?: "admin" | "member" 
 
   // Redirect otomatis jika fitur yang sedang dibuka dinonaktifkan oleh Admin Daerah
   useEffect(() => {
+    if (featuresLoading) return;
     if (memberPage === "komunitas" && !features.komunitas) {
       setMemberPage("beranda");
     } else if (memberPage === "pekerjaan" && !features.pekerjaan && !features.lapak) {
       setMemberPage("beranda");
     }
-  }, [memberPage, features.komunitas, features.pekerjaan, features.lapak]);
+  }, [memberPage, featuresLoading, features.komunitas, features.pekerjaan, features.lapak]);
 
   useEffect(() => {
+    if (featuresLoading) return;
     if (
       (page === "komunitas" && !features.komunitas) ||
       (page === "loker" && !features.pekerjaan) ||
       (page === "lapak" && !features.lapak) ||
-      (page === "pengaturan" && role !== "admin_daerah")
+      ((page === "pengaturan" || page === "popups" || page === "errors") && role !== "admin_daerah")
     ) {
       setPage("anggota");
     }
-  }, [page, features.komunitas, features.pekerjaan, features.lapak, role]);
+  }, [page, featuresLoading, features.komunitas, features.pekerjaan, features.lapak, role]);
 
   // Load real kegiatan data for member mode
   useEffect(() => {

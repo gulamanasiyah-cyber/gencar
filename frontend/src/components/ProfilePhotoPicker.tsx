@@ -43,17 +43,22 @@ export function ProfilePhotoPicker({
   inviteToken,
   label = "Foto Profil",
   requireFaceEnrollment = false,
+  requireKenariQuality,
   onFaceExtracted,
+  onQualityVerified,
 }: {
   value: string;
   onChange: (val: string) => void;
   inviteToken?: string;
   label?: string;
   requireFaceEnrollment?: boolean;
+  requireKenariQuality?: boolean;
   onFaceExtracted?: (data: { embedding: number[]; imageBase64: string } | null) => void;
+  onQualityVerified?: (imageBase64: string | null) => void;
 }) {
   const { features } = useFeatureFlags();
-  const effectiveRequireFace = Boolean(requireFaceEnrollment && features.selfiePresensi);
+  const effectiveRequireEmbedding = Boolean(requireFaceEnrollment && features.selfiePresensi);
+  const effectiveRequireKenari = Boolean(requireKenariQuality ?? requireFaceEnrollment);
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [stage, setStage] = useState<string | null>(null);
@@ -68,9 +73,9 @@ export function ProfilePhotoPicker({
   }, [value]);
 
   useEffect(() => {
-    if (!effectiveRequireFace) return;
+    if (!effectiveRequireEmbedding) return;
     return subscribeFaceModelProgress(setModelState);
-  }, [effectiveRequireFace]);
+  }, [effectiveRequireEmbedding]);
 
   async function handleFile(file: File) {
     if (!file.type.startsWith("image/")) {
@@ -86,14 +91,22 @@ export function ProfilePhotoPicker({
     setUploading(true);
     try {
       let extracted: { embedding: number[]; imageBase64: string } | null = null;
-      if (effectiveRequireFace) {
+      let qualityImageBase64: string | null = null;
+
+      if (effectiveRequireEmbedding) {
         const resFace = await extractSingleFace(file, (s) => setStage(s));
+        extracted = { embedding: resFace.embedding, imageBase64: resFace.imageBase64 };
+        qualityImageBase64 = resFace.imageBase64;
+      }
+
+      if (effectiveRequireKenari) {
         setStage("Memeriksa kejelasan wajah (Kenari AI)...");
+        const imgForCheck = qualityImageBase64 ?? (await compressImageToDataUrl(file, 512));
+        qualityImageBase64 = imgForCheck;
         await apiFetch("/api/face/check-quality", {
           method: "POST",
-          body: JSON.stringify({ imageBase64: resFace.imageBase64, inviteToken: inviteToken || undefined }),
+          body: JSON.stringify({ imageBase64: imgForCheck, inviteToken: inviteToken || undefined }),
         });
-        extracted = { embedding: resFace.embedding, imageBase64: resFace.imageBase64 };
       }
 
       setStage("Mengunggah foto...");
@@ -111,10 +124,15 @@ export function ProfilePhotoPicker({
       if (extracted) {
         setFaceOk(true);
         onFaceExtracted?.(extracted);
+        onQualityVerified?.(extracted.imageBase64);
+      } else if (effectiveRequireKenari) {
+        setFaceOk(true);
+        onQualityVerified?.(qualityImageBase64);
       }
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : "Gagal memproses foto.");
       onFaceExtracted?.(null);
+      onQualityVerified?.(null);
     } finally {
       setUploading(false);
       setStage(null);
@@ -198,7 +216,7 @@ export function ProfilePhotoPicker({
                   ? "Foto profil terpilih"
                   : "Unggah foto profil (JPG/PNG/WebP)"}
           </div>
-          {uploading && effectiveRequireFace && modelState.status === "loading" && (
+          {uploading && effectiveRequireEmbedding && modelState.status === "loading" && (
             <div style={{ display: "grid", gap: 5, marginTop: 2 }}>
               <div
                 style={{
@@ -249,7 +267,8 @@ export function ProfilePhotoPicker({
           )}
           {faceOk && !uploading && (
             <div style={{ fontSize: 11, color: "#15803d", display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 600 }}>
-              <CheckCircle2 size={12} /> Wajah jelas & terverifikasi untuk absensi 1:1
+              <CheckCircle2 size={12} />{" "}
+              {effectiveRequireEmbedding ? "Wajah jelas & terverifikasi untuk absensi 1:1" : "Foto wajah lolos verifikasi Kenari AI"}
             </div>
           )}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -270,6 +289,7 @@ export function ProfilePhotoPicker({
                   onChange("");
                   setFaceOk(false);
                   onFaceExtracted?.(null);
+                  onQualityVerified?.(null);
                 }}
                 style={{ fontSize: 11, padding: "4px 10px", color: "#dc2626", display: "inline-flex", alignItems: "center", gap: 5 }}
               >
@@ -286,7 +306,7 @@ export function ProfilePhotoPicker({
           file={cropFile}
           title="Potong Foto Profil"
           subtitle={
-            effectiveRequireFace
+            effectiveRequireEmbedding || effectiveRequireKenari
               ? "Geser & perbesar agar wajah berada di tengah lingkaran dan jelas untuk verifikasi."
               : "Geser & perbesar untuk menyesuaikan foto profil."
           }

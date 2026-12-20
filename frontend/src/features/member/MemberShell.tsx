@@ -32,6 +32,7 @@ export default function MemberShell({
   const { user, refresh } = useAuth();
   const [mandatoryFoto, setMandatoryFoto] = useState("");
   const [mandatoryFace, setMandatoryFace] = useState<{ embedding: number[]; imageBase64: string } | null>(null);
+  const [mandatoryQualityImg, setMandatoryQualityImg] = useState<string | null>(null);
   const [savingFoto, setSavingFoto] = useState(false);
   const [fotoErr, setFotoErr] = useState<string | null>(null);
   const [fotoSaved, setFotoSaved] = useState(false);
@@ -48,6 +49,7 @@ export default function MemberShell({
     setFotoSaved(false);
     setMandatoryFoto("");
     setMandatoryFace(null);
+    setMandatoryQualityImg(null);
     setFotoErr(null);
   }, [user?.id, user?.userId]);
 
@@ -81,16 +83,15 @@ export default function MemberShell({
     setSavingFoto(true);
     setFotoErr(null);
     try {
+      const faceImgToVerify = mandatoryFace?.imageBase64 || mandatoryQualityImg || undefined;
       await apiFetch("/api/profile", {
         method: "PUT",
         body: JSON.stringify({
           foto: mandatoryFoto,
           ...(requireFaceCheck && mandatoryFace
-            ? {
-                faceEmbedding: mandatoryFace.embedding,
-                faceImageBase64: mandatoryFace.imageBase64,
-              }
+            ? { faceEmbedding: mandatoryFace.embedding }
             : {}),
+          ...(faceImgToVerify ? { faceImageBase64: faceImgToVerify } : {}),
         }),
       });
       setFotoSaved(true);
@@ -292,7 +293,9 @@ export default function MemberShell({
               value={mandatoryFoto}
               onChange={setMandatoryFoto}
               requireFaceEnrollment={requireFaceCheck}
+              requireKenariQuality={true}
               onFaceExtracted={setMandatoryFace}
+              onQualityVerified={setMandatoryQualityImg}
               label="Foto Profil Sendiri (Wajah Jelas) *"
             />
 

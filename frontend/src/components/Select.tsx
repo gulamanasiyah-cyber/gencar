@@ -37,9 +37,11 @@ export function Select({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [, setPosTick] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const prevOpenRef = useRef(false);
   const [menuH, setMenuH] = useState(0);
   const generatedId = useRef(`select-${Math.random().toString(36).slice(2, 8)}`);
   const triggerId = id || generatedId.current;
@@ -58,12 +60,20 @@ export function Select({
   }, [options, query]);
 
   useEffect(() => {
-    if (open) {
+    const justOpened = open && !prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (justOpened) {
       setQuery("");
       const idx = options.findIndex((o) => o.value === value && !o.disabled);
       setActiveIndex(idx >= 0 ? idx : 0);
-      if (showSearch) {
-        requestAnimationFrame(() => searchRef.current?.focus());
+      // Jangan auto-focus search input di perangkat sentuh (Android/iOS),
+      // agar keyboard virtual tidak langsung muncul saat dropdown baru dibuka.
+      const isTouchDevice =
+        typeof window !== "undefined" &&
+        (window.matchMedia?.("(pointer: coarse)").matches ||
+          ("ontouchstart" in window && window.innerWidth <= 900));
+      if (showSearch && !isTouchDevice) {
+        requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: true }));
       }
     }
   }, [open, value, options, showSearch]);
@@ -78,7 +88,8 @@ export function Select({
   }, [filteredOptions.length, open]);
 
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
+    if (!open) return;
+    const handler = (e: PointerEvent) => {
       const target = e.target as Node;
       if (ref.current && !ref.current.contains(target) && !(menuRef.current && menuRef.current.contains(target))) {
         setOpen(false);
@@ -87,16 +98,30 @@ export function Select({
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    const onResize = () => setOpen(false);
-    document.addEventListener("mousedown", handler);
-    document.addEventListener("keydown", esc);
-    window.addEventListener("resize", onResize);
-    return () => {
-      document.removeEventListener("mousedown", handler);
-      document.removeEventListener("keydown", esc);
-      window.removeEventListener("resize", onResize);
+    // Reposisi menu saat viewport berubah (misal keyboard Android muncul atau scroll),
+    // JANGAN tutup menu pada event resize agar dropdown tidak langsung ketutup di Android.
+    const reposition = (e?: Event) => {
+      if (e?.type === "scroll" && e.target instanceof Node && menuRef.current?.contains(e.target)) {
+        return;
+      }
+      setPosTick((t) => t + 1);
     };
-  }, []);
+    const vv = window.visualViewport;
+    document.addEventListener("pointerdown", handler);
+    document.addEventListener("keydown", esc);
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+    vv?.addEventListener("resize", reposition);
+    vv?.addEventListener("scroll", reposition);
+    return () => {
+      document.removeEventListener("pointerdown", handler);
+      document.removeEventListener("keydown", esc);
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
+      vv?.removeEventListener("resize", reposition);
+      vv?.removeEventListener("scroll", reposition);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (open && menuRef.current) setMenuH(menuRef.current.offsetHeight);
@@ -133,11 +158,16 @@ export function Select({
   };
 
   const triggerRect = open ? ref.current?.getBoundingClientRect() : null;
-  const openUp = triggerRect ? triggerRect.bottom + menuH + 6 > window.innerHeight && triggerRect.top > menuH + 12 : false;
-  const menuWidth = triggerRect ? Math.max(triggerRect.width, showSearch ? 220 : triggerRect.width) : 0;
+  const vpHeight = typeof window !== "undefined" ? (window.visualViewport?.height ?? window.innerHeight) : 800;
+  const vpWidth = typeof window !== "undefined" ? (window.visualViewport?.width ?? window.innerWidth) : 1200;
+  const openUp = triggerRect ? triggerRect.bottom + menuH + 6 > vpHeight && triggerRect.top > menuH + 12 : false;
+  const menuWidth = triggerRect ? Math.min(vpWidth - 16, Math.max(triggerRect.width, showSearch ? 220 : triggerRect.width)) : 0;
   const menuLeft = triggerRect
-    ? Math.min(triggerRect.left, Math.max(8, window.innerWidth - menuWidth - 8))
+    ? Math.max(8, Math.min(triggerRect.left, vpWidth - menuWidth - 8))
     : 0;
+  const menuTop = triggerRect && menuH
+    ? Math.max(8, Math.min(openUp ? triggerRect.top - menuH - 6 : triggerRect.bottom + 6, Math.max(8, vpHeight - Math.min(menuH, 160) - 8)))
+    : -9999;
 
   return (
     <div className={`select ${className ?? ""}`} data-open={open} ref={ref}>
@@ -156,7 +186,7 @@ export function Select({
         aria-activedescendant={open && activeIndex >= 0 ? `${listboxId}-opt-${activeIndex}` : undefined}
         aria-label={ariaLabel}
       >
-        <span className={`select-trigger-label ${!current ? "is-placeholder" : ""}`}>
+        <span className={`select-trigger-label ${!current || current.value === "" ? "is-placeholder" : ""}`}>
           {current?.label ?? placeholder}
         </span>
         <ChevronDown size={14} className="select-chevron" />
@@ -170,9 +200,12 @@ export function Select({
           aria-labelledby={triggerId}
           style={{
             position: "fixed",
-            top: menuH ? (openUp ? Math.max(8, triggerRect.top - menuH - 6) : triggerRect.bottom + 6) : -9999,
+            top: menuTop,
             left: menuLeft,
             width: menuWidth,
+            maxHeight: Math.max(140, vpHeight - 16),
+            display: "flex",
+            flexDirection: "column",
             zIndex: 9999,
           }}
         >

@@ -15,11 +15,27 @@ import {
 } from "../../lib/faceApi";
 import { PhotoCropModal } from "../../components/PhotoCropModal";
 
-function fileToDataUrl(file: File): Promise<string> {
+function compressImageToDataUrl(file: File, maxDim = 512): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
     reader.onerror = () => reject(new Error("Gagal membaca file foto."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve(String(reader.result || ""));
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(String(reader.result || ""));
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      img.src = String(reader.result || "");
+    };
     reader.readAsDataURL(file);
   });
 }
@@ -73,30 +89,31 @@ export default function AvatarPicker({ me, achievements, onClose, onPick }: Prop
 
   const processCroppedFile = async (file: File) => {
     setUploadStatus("uploading");
-    setStage(requireFaceCheck ? "Menyiapkan verifikasi wajah..." : "Mengunggah foto profil...");
+    setStage(requireFaceCheck ? "Menyiapkan verifikasi wajah..." : "Memeriksa kejelasan wajah (Kenari AI)...");
     setErrorMessage(null);
     try {
       let extracted: { embedding: number[]; imageBase64: string } | null = null;
       if (requireFaceCheck) {
-        // 1. Ekstrak embedding wajah 128-dim di browser + cek kejelasan via Kenari
+        // 1a. Ekstrak embedding wajah 128-dim di browser (hanya saat selfiePresensi aktif)
         extracted = await extractSingleFace(file, (s) => setStage(s));
-        setStage("Memeriksa kejelasan wajah (Kenari AI)...");
-        await apiFetch("/api/face/check-quality", {
-          method: "POST",
-          body: JSON.stringify({ imageBase64: extracted.imageBase64 }),
-        });
       }
+
+      // 1b. Cek kejelasan wajah & aurat via Kenari System One — selalu aktif meskipun selfiePresensi nonaktif
+      setStage("Memeriksa kejelasan wajah (Kenari AI)...");
+      const qualityImageBase64 = extracted?.imageBase64 ?? (await compressImageToDataUrl(file, 512));
+      await apiFetch("/api/face/check-quality", {
+        method: "POST",
+        body: JSON.stringify({ imageBase64: qualityImageBase64 }),
+      });
 
       // 2. Upload foto ke R2 (atau fallback base64)
       setStage("Mengunggah foto ke R2...");
-      let finalUrl = extracted?.imageBase64 ?? "";
+      let finalUrl = qualityImageBase64;
       try {
         const result = await uploadImageDirect(file);
         finalUrl = result.viewUrl;
       } catch {
-        if (!finalUrl) {
-          finalUrl = await fileToDataUrl(file);
-        }
+        // fallback ke qualityImageBase64 yang sudah terkompresi
       }
 
       // 3. Simpan foto (+ faceEmbedding jika selfiePresensi aktif) ke D1
@@ -105,12 +122,8 @@ export default function AvatarPicker({ me, achievements, onClose, onPick }: Prop
         method: "PUT",
         body: JSON.stringify({
           foto: finalUrl,
-          ...(extracted
-            ? {
-                faceEmbedding: extracted.embedding,
-                faceImageBase64: extracted.imageBase64,
-              }
-            : {}),
+          faceImageBase64: qualityImageBase64,
+          ...(extracted ? { faceEmbedding: extracted.embedding } : {}),
         }),
       });
 

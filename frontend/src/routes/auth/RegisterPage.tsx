@@ -138,20 +138,18 @@ export default function RegisterPage() {
     return () => { cancel = true; };
   }, [token]);
 
-  // 2. Fetch wilayah options if scope allows picking
+  // 2. Fetch wilayah options if scope allows picking (jangan auto-pilih desa/kelompok pertama)
   useEffect(() => {
     if (inviteScope?.scopeRole === "admin_daerah" || inviteScope?.scopeRole === "admin_desa") {
       void apiFetch<{ id: number; nama: string }[]>("/api/auth/desa")
         .then((j: unknown) => {
           const arr = Array.isArray(j) ? j as { id: number; nama: string }[] : [];
           setDesaOpts(arr);
-          if (arr.length > 0 && !form.desa) setForm((prev) => ({ ...prev, desa: arr[0].nama }));
         }).catch(() => {});
       void apiFetch<{ id: number; nama: string; desaId: number }[]>("/api/auth/kelompok")
         .then((j: unknown) => {
           const arr = Array.isArray(j) ? j as { id: number; nama: string; desaId: number }[] : [];
           setKelompokOpts(arr);
-          if (arr.length > 0 && !form.kelompok) setForm((prev) => ({ ...prev, kelompok: arr[0].nama }));
         }).catch(() => {});
     }
   }, [inviteScope?.scopeRole]);
@@ -176,10 +174,14 @@ export default function RegisterPage() {
     }
   }, [registered]);
 
-  const filteredKelompok = kelompokOpts.filter((k) => {
-    const desa = desaOpts.find((d) => d.nama === form.desa);
-    return desa ? k.desaId === desa.id : true;
-  });
+  const selectedDesaId =
+    inviteScope?.scopeRole === "admin_desa"
+      ? (inviteScope.desaId ?? desaOpts.find((d) => d.nama === form.desa)?.id ?? null)
+      : (desaOpts.find((d) => d.nama === form.desa)?.id ?? null);
+
+  const filteredKelompok = selectedDesaId
+    ? kelompokOpts.filter((k) => k.desaId === selectedDesaId)
+    : [];
 
   function handleGoogleConnect() {
     setSaveErr(null);
@@ -217,11 +219,20 @@ export default function RegisterPage() {
   }
 
   const [faceData, setFaceData] = useState<{ embedding: number[]; imageBase64: string } | null>(null);
+  const [qualityImageBase64, setQualityImageBase64] = useState<string | null>(null);
 
   // Validations per step
   const needAsal = form.kategoriMudaMudi === "perantauan" && !form.asalDaerah.trim();
+  const fotoOk = Boolean(form.foto && (!requireFaceCheck || faceData) && (faceData || qualityImageBase64));
+  const needDesa = inviteScope?.scopeRole === "admin_daerah" && !form.desa.trim();
+  const needKelompok =
+    (inviteScope?.scopeRole === "admin_daerah" ||
+      (inviteScope?.scopeRole === "admin_desa" && !inviteScope.kelompokId)) &&
+    !form.kelompok.trim();
+  const wilayahOk = !needDesa && !needKelompok;
   const canNext1 =
-    Boolean(form.foto && (!requireFaceCheck || faceData)) &&
+    fotoOk &&
+    wilayahOk &&
     form.nama.trim().length >= 2 &&
     form.namaAyah.trim().length >= 2 &&
     form.namaIbu.trim().length >= 2 &&
@@ -249,12 +260,12 @@ export default function RegisterPage() {
 
   async function handleRegister() {
     if (saving) return;
-    if (!form.foto || (requireFaceCheck && !faceData)) {
-      setSaveErr(
-        requireFaceCheck
-          ? "Foto profil dengan verifikasi wajah wajib diunggah pada langkah 1."
-          : "Foto profil wajib diunggah pada langkah 1."
-      );
+    if (!fotoOk) {
+      setSaveErr("Foto profil wajah jelas wajib diunggah dan lolos verifikasi pada langkah 1.");
+      return;
+    }
+    if (!wilayahOk) {
+      setSaveErr("Desa dan Kelompok wajib dipilih pada langkah 1.");
       return;
     }
     if (!form.nama.trim() || !form.namaAyah.trim() || !form.namaIbu.trim() || !form.tempatLahir.trim() || !form.tanggalLahir || !form.noTelp.trim()) {
@@ -275,28 +286,34 @@ export default function RegisterPage() {
     setSaveErr(null);
     setSaving(true);
     try {
-      let desaId: number | undefined;
-      let kelompokId: number | undefined;
-      if (desaOpts.length > 0 && form.desa) {
-        const hitD = desaOpts.find((d) => d.nama.toLowerCase() === form.desa.toLowerCase());
-        if (hitD) desaId = hitD.id;
-      }
-      if (kelompokOpts.length > 0 && form.kelompok) {
-        const hitK = kelompokOpts.find((k) => k.nama.toLowerCase() === form.kelompok.toLowerCase());
-        if (hitK) kelompokId = hitK.id;
+      let desaId: number | null | undefined;
+      let kelompokId: number | null | undefined;
+      if (inviteScope?.scopeRole === "admin_daerah") {
+        const hitD = form.desa
+          ? desaOpts.find((d) => d.nama.toLowerCase() === form.desa.toLowerCase())
+          : undefined;
+        desaId = hitD ? hitD.id : null;
+        const hitK = hitD && form.kelompok
+          ? filteredKelompok.find((k) => k.nama.toLowerCase() === form.kelompok.toLowerCase())
+          : undefined;
+        kelompokId = hitK ? hitK.id : null;
+      } else if (inviteScope?.scopeRole === "admin_desa" && !inviteScope.kelompokId) {
+        const hitK = form.kelompok
+          ? filteredKelompok.find((k) => k.nama.toLowerCase() === form.kelompok.toLowerCase())
+          : undefined;
+        kelompokId = hitK ? hitK.id : null;
       }
 
+      const faceImgToVerify = faceData?.imageBase64 || qualityImageBase64 || undefined;
       const res = await apiFetch<{ success: boolean; pendingApproval?: boolean; token?: string; member: RegisteredMember }>("/api/auth/invite/register", {
         method: "POST",
         body: JSON.stringify({
           token,
           foto: form.foto || undefined,
           ...(requireFaceCheck && faceData
-            ? {
-                faceEmbedding: faceData.embedding,
-                faceImageBase64: faceData.imageBase64,
-              }
+            ? { faceEmbedding: faceData.embedding }
             : {}),
+          ...(faceImgToVerify ? { faceImageBase64: faceImgToVerify } : {}),
           nama: form.nama.trim(),
           namaAyah: form.namaAyah.trim(),
           namaIbu: form.namaIbu.trim(),
@@ -682,7 +699,9 @@ export default function RegisterPage() {
                     inviteToken={token}
                     label="Foto Profil (Wajib Wajah Jelas) *"
                     requireFaceEnrollment={requireFaceCheck}
+                    requireKenariQuality={true}
                     onFaceExtracted={setFaceData}
+                    onQualityVerified={setQualityImageBase64}
                   />
 
                   <div className="field">
@@ -797,21 +816,34 @@ export default function RegisterPage() {
                   {inviteScope.scopeRole === "admin_daerah" && (
                     <div className="form-grid-2">
                       <div className="field">
-                        <label>Desa</label>
+                        <label>Desa *</label>
                         <Select
                           value={form.desa}
                           onChange={(v) => setForm({ ...form, desa: v, kelompok: "" })}
                           ariaLabel="Desa"
-                          options={desaOpts.map((d) => ({ value: d.nama, label: d.nama }))}
+                          placeholder="— Pilih Desa —"
+                          options={[
+                            { value: "", label: form.desa ? "— Kosongkan Desa —" : "— Pilih Desa —" },
+                            ...desaOpts.map((d) => ({ value: d.nama, label: d.nama })),
+                          ]}
                         />
                       </div>
                       <div className="field">
-                        <label>Kelompok</label>
+                        <label>Kelompok *</label>
                         <Select
                           value={form.kelompok}
                           onChange={(v) => setForm({ ...form, kelompok: v })}
                           ariaLabel="Kelompok"
-                          options={filteredKelompok.map((k) => ({ value: k.nama, label: k.nama }))}
+                          disabled={!form.desa}
+                          placeholder={form.desa ? "— Pilih Kelompok —" : "Pilih desa terlebih dahulu"}
+                          options={
+                            form.desa
+                              ? [
+                                  { value: "", label: form.kelompok ? "— Kosongkan Kelompok —" : "— Pilih Kelompok —" },
+                                  ...filteredKelompok.map((k) => ({ value: k.nama, label: k.nama })),
+                                ]
+                              : []
+                          }
                         />
                       </div>
                     </div>
@@ -819,12 +851,16 @@ export default function RegisterPage() {
 
                   {inviteScope.scopeRole === "admin_desa" && !inviteScope.kelompokId && (
                     <div className="field">
-                      <label>Kelompok</label>
+                      <label>Kelompok *</label>
                       <Select
                         value={form.kelompok}
                         onChange={(v) => setForm({ ...form, kelompok: v })}
                         ariaLabel="Kelompok"
-                        options={filteredKelompok.map((k) => ({ value: k.nama, label: k.nama }))}
+                        placeholder="— Pilih Kelompok —"
+                        options={[
+                          { value: "", label: form.kelompok ? "— Kosongkan Kelompok —" : "— Pilih Kelompok —" },
+                          ...filteredKelompok.map((k) => ({ value: k.nama, label: k.nama })),
+                        ]}
                       />
                     </div>
                   )}

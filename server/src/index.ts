@@ -415,11 +415,14 @@ app.post("/api/auth/invite/register", async (c) => {
   if (requireSelfie && !parsedFaceEmbedding) {
     return c.json({ error: "Verifikasi wajah pada foto profil belum selesai atau tidak valid. Unggah ulang foto wajah yang jelas." }, 400);
   }
+  const hasKenariKey = Boolean(typeof (c.env as any)?.LLM_API_KEY === "string" && (c.env as any).LLM_API_KEY.trim());
   if (typeof faceImageBase64 === "string" && faceImageBase64.trim()) {
     const quality = await verifyFaceQualityWithKenari(c.env as any, faceImageBase64);
     if (!quality.ok) {
       return c.json({ error: quality.reason || "Wajah pada foto profil tidak terlihat jelas.", code: "FACE_QUALITY_FAILED" }, 400);
     }
+  } else if (hasKenariKey) {
+    return c.json({ error: "Verifikasi foto profil wajah jelas wajib diselesaikan sebelum mendaftar.", code: "FACE_QUALITY_REQUIRED" }, 400);
   }
 
   const cleanEmail = String(email).trim().toLowerCase();
@@ -428,17 +431,22 @@ app.post("/api/auth/invite/register", async (c) => {
 
   const dbInst = db(c);
   const { users, generus, desa, kelompok } = schema;
-  const { eq, or, and } = await import("drizzle-orm");
+  const { eq, or, and, isNull } = await import("drizzle-orm");
 
-  // Cek duplikasi email
-  const existingUser: any = await dbInst.query.users.findFirst({ where: eq(users.email, cleanEmail) });
+  // Cek duplikasi email (hanya akun aktif / belum soft-delete)
+  const existingUser: any = await dbInst.query.users.findFirst({
+    where: and(eq(users.email, cleanEmail), isNull(users.deletedAt)),
+  });
   if (existingUser) return c.json({ error: "Email sudah digunakan oleh akun lain. Gunakan email lain." }, 409);
 
-  // Cek duplikasi generus (nama + tanggalLahir atau noTelp)
+  // Cek duplikasi generus aktif (nama + tanggalLahir atau noTelp); abaikan data yang sudah ditolak/soft-delete
   const dupes: any = await dbInst.query.generus.findFirst({
-    where: or(
-      and(eq(generus.nama, nama.trim()), eq(generus.tanggalLahir, String(tanggalLahir))),
-      eq(generus.noTelp, noTelp.trim())
+    where: and(
+      isNull(generus.deletedAt),
+      or(
+        and(eq(generus.nama, nama.trim()), eq(generus.tanggalLahir, String(tanggalLahir))),
+        eq(generus.noTelp, noTelp.trim())
+      )
     ),
   });
   if (dupes) {
@@ -450,11 +458,26 @@ app.post("/api/auth/invite/register", async (c) => {
   let finalKelompokId: number | null = invite.kelompok_id || null;
 
   if (invite.scope_role === "admin_daerah") {
-    if (overrideDesaId) finalDesaId = Number(overrideDesaId);
-    if (overrideKelompokId) finalKelompokId = Number(overrideKelompokId);
+    if (overrideDesaId !== undefined) finalDesaId = overrideDesaId ? Number(overrideDesaId) : null;
+    if (overrideKelompokId !== undefined) finalKelompokId = overrideKelompokId ? Number(overrideKelompokId) : null;
+    if (!finalDesaId) finalKelompokId = null;
   } else if (invite.scope_role === "admin_desa") {
     finalDesaId = invite.desa_id;
-    if (overrideKelompokId) finalKelompokId = Number(overrideKelompokId);
+    if (overrideKelompokId !== undefined) finalKelompokId = overrideKelompokId ? Number(overrideKelompokId) : null;
+  }
+
+  if (!finalDesaId) {
+    return c.json({ error: "Desa wajib dipilih saat pendaftaran." }, 400);
+  }
+  if (!finalKelompokId) {
+    return c.json({ error: "Kelompok wajib dipilih saat pendaftaran." }, 400);
+  }
+  const kelompokMatch: any = await (c.env.DB as any)
+    .prepare("SELECT id, desa_id FROM kelompok WHERE id = ?")
+    .bind(finalKelompokId)
+    .first();
+  if (!kelompokMatch || Number(kelompokMatch.desa_id) !== Number(finalDesaId)) {
+    return c.json({ error: "Kelompok yang dipilih tidak sesuai dengan Desa." }, 400);
   }
 
   const generusId = crypto.randomUUID();
@@ -611,6 +634,23 @@ async function sha256(s: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+// ── SPA Fallback untuk semua route GET non-API (termasuk WebView/SW/client tanpa Sec-Fetch-Mode: navigate) ──
+app.get("*", async (c) => {
+  const path = c.req.path;
+  if (path.startsWith("/api/") || path === "/api") {
+    return c.json({ error: "Not Found" }, 404);
+  }
+  if (c.env.ASSETS) {
+    const assetRes = await c.env.ASSETS.fetch(c.req.raw);
+    if (assetRes.status !== 404) return assetRes;
+    const lastSeg = path.split("/").pop() || "";
+    if (lastSeg.includes(".")) return assetRes;
+    const indexUrl = new URL("/index.html", c.req.url);
+    return c.env.ASSETS.fetch(new Request(indexUrl, { method: "GET", headers: c.req.raw.headers }));
+  }
+  return c.text("Not Found", 404);
+});
 
 // ── Cloudflare Worker scheduled handler (Cron Trigger setiap 15 menit) ──
 async function scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {

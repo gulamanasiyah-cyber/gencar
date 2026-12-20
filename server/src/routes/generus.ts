@@ -338,7 +338,9 @@ r.post("/", async (c) => {
   const duplicateConditions: any[] = [];
   if (nama && tanggalLahir) duplicateConditions.push(and(eq(generus.nama, nama), eq(generus.tanggalLahir, tanggalLahir)));
   if (noTelp) duplicateConditions.push(eq(generus.noTelp, noTelp));
-  const duplicate: any = duplicateConditions.length > 0 ? await db.query.generus.findFirst({ where: or(...duplicateConditions) }) : null;
+  const duplicate: any = duplicateConditions.length > 0
+    ? await db.query.generus.findFirst({ where: and(isNull(generus.deletedAt), or(...duplicateConditions)) })
+    : null;
   if (duplicate) return c.json({ error: `Data dengan Nama "${nama}" atau Nomor HP "${noTelp}" sudah terdaftar.` }, 400);
   if (session.role === "admin_kelompok" && session.kelompokId && session.kelompokId !== Number(kelompokId)) return c.json({ error: "Tidak diizinkan" }, 403);
   if (session.role === "admin_desa" && session.desaId && !session.kelompokId && session.desaId !== Number(desaId)) return c.json({ error: "Tidak diizinkan" }, 403);
