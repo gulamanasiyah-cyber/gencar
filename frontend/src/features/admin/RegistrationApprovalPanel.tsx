@@ -1,5 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check as IcoCheck, X as IcoX, Clock3 as IcoClock, Search as IcoSearch, AlertCircle as IcoAlert, UserCheck as IcoUserCheck, MapPin as IcoMapPin, Phone as IcoPhone, Mail as IcoMail } from "lucide-react";
+import {
+  Check as IcoCheck,
+  X as IcoX,
+  Clock3 as IcoClock,
+  Search as IcoSearch,
+  AlertCircle as IcoAlert,
+  UserCheck as IcoUserCheck,
+  MapPin as IcoMapPin,
+  Phone as IcoPhone,
+  Mail as IcoMail,
+  MessageCircle as IcoMessage,
+  Copy as IcoCopy,
+  ExternalLink as IcoExternal,
+} from "lucide-react";
 import KpiCard from "../../components/admin/KpiCard";
 import SearchInput from "../../components/admin/SearchInput";
 import Modal from "../../components/admin/Modal";
@@ -45,6 +58,70 @@ function fmtDate(s?: string | null) {
   }
 }
 
+const WA_REASON_PRESETS = [
+  {
+    label: "Desa & Kelompok belum diisi",
+    text: "Data Desa dan Kelompok belum diisi (saat ini pengisian Desa dan Kelompok wajib di formulir pendaftaran).",
+  },
+  {
+    label: "Foto wajah kurang jelas",
+    text: "Foto profil belum sesuai ketentuan (wajib foto wajah jelas menghadap lurus ke kamera, tanpa masker/kacamata hitam).",
+  },
+  {
+    label: "Data diri belum lengkap",
+    text: "Data identitas diri (nama lengkap, tanggal lahir, atau nomor WA aktif) belum lengkap.",
+  },
+  {
+    label: "Wilayah tidak sesuai",
+    text: "Pilihan Desa atau Kelompok belum sesuai dengan wilayah asal/domisili kamu.",
+  },
+] as const;
+
+function normalizeWaPhone(raw?: string | null): string | null {
+  if (!raw) return null;
+  const digits = String(raw).replace(/\D+/g, "");
+  if (digits.length < 9) return null;
+  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+  if (digits.startsWith("8")) return `62${digits}`;
+  if (digits.startsWith("62")) return digits;
+  return digits;
+}
+
+function detectDefaultCorrectionReason(r: RegistrationRow): string {
+  const missingWilayah = !r.desaId || !r.kelompokId || !r.desaNama || !r.kelompokNama;
+  if (missingWilayah) {
+    return WA_REASON_PRESETS[0].text;
+  }
+  if (!r.foto || !r.foto.trim()) {
+    return WA_REASON_PRESETS[1].text;
+  }
+  return WA_REASON_PRESETS[2].text;
+}
+
+function getRegistrationFixUrl(): string {
+  try {
+    return `${window.location.origin}/daftar`;
+  } catch {
+    return "https://gencar.my.id/daftar";
+  }
+}
+
+function buildWaCorrectionMessage(r: RegistrationRow, reason: string, fixUrl: string): string {
+  const cleanReason = reason.trim() || WA_REASON_PRESETS[0].text;
+  return [
+    `Assalamu'alaikum Wr. Wb. *${r.name}*,`,
+    "",
+    "Mohon maaf, pendaftaran akun Gencar kamu sebelumnya belum dapat kami setujui karena:",
+    `• ${cleanReason}`,
+    "",
+    "Silakan lakukan pendaftaran ulang / perbaikan data melalui tautan berikut:",
+    fixUrl,
+    "",
+    "Pastikan *Desa*, *Kelompok*, dan data diri diisi lengkap agar segera kami verifikasi. Terima kasih 🙏",
+    "— Pengurus Gencar",
+  ].join("\n");
+}
+
 function RegistrationAvatar({ foto, name, size = 40 }: { foto?: string | null; name: string; size?: number }) {
   const [failed, setFailed] = useState(false);
 
@@ -88,8 +165,69 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [detail, setDetail] = useState<RegistrationRow | null>(null);
+  const [waTarget, setWaTarget] = useState<RegistrationRow | null>(null);
+  const [waReason, setWaReason] = useState("");
+  const [waMessage, setWaMessage] = useState("");
+  const [waCopied, setWaCopied] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
+  }
+
+  function openWaModal(r: RegistrationRow) {
+    const defaultReason = detectDefaultCorrectionReason(r);
+    const fixUrl = getRegistrationFixUrl();
+    setWaTarget(r);
+    setWaReason(defaultReason);
+    setWaMessage(buildWaCorrectionMessage(r, defaultReason, fixUrl));
+    setWaCopied(false);
+  }
+
+  function updateWaReason(nextReason: string) {
+    setWaReason(nextReason);
+    if (waTarget) {
+      setWaMessage(buildWaCorrectionMessage(waTarget, nextReason, getRegistrationFixUrl()));
+    }
+    setWaCopied(false);
+  }
+
+  async function copyWaTemplate() {
+    const text = waMessage.trim();
+    if (!text) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      setWaCopied(true);
+      showToast("Template WA berhasil disalin");
+      setTimeout(() => setWaCopied(false), 2500);
+    } else {
+      showToast("Gagal menyalin otomatis — silakan salin manual dari kotak teks");
+    }
+  }
 
   async function load() {
     setLoading(true);
@@ -258,10 +396,21 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
                 <div style={{ fontSize: 11 }}>Daftar: {fmtDate(r.createdAt)}</div>
               </div>
 
-              <div className="member-card-actions" style={{ display: "flex", gap: 8 }}>
+              <div className="member-card-actions" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDetail(r)}>
                   <IcoSearch size={14} /> Detail
                 </button>
+                {r.approvalStatus === "rejected" && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => openWaModal(r)}
+                    title={r.noTelp ? `Kirim / salin template WA ke ${r.noTelp}` : "Salin template WA perbaikan"}
+                    style={{ color: "#15803d", borderColor: "#bbf7d0", background: "#f0fdf4" }}
+                  >
+                    <IcoMessage size={14} /> WA Perbaikan
+                  </button>
+                )}
                 {r.approvalStatus !== "approved" && (
                   <button
                     type="button"
@@ -326,7 +475,21 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
             <div><strong>Orang Tua:</strong> {detail.namaOrtu || "—"}</div>
             <div><strong>Domisili:</strong> {detail.domisiliAnak || "—"}</div>
             <div><strong>Waktu Daftar:</strong> {fmtDate(detail.createdAt)}</div>
-            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 8 }}>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
+              {detail.approvalStatus === "rejected" && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    const target = detail;
+                    setDetail(null);
+                    openWaModal(target);
+                  }}
+                  style={{ color: "#15803d", borderColor: "#bbf7d0", background: "#f0fdf4" }}
+                >
+                  <IcoMessage size={14} /> WA Perbaikan
+                </button>
+              )}
               {detail.approvalStatus !== "rejected" && (
                 <button
                   type="button"
@@ -352,6 +515,181 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
           </div>
         </Modal>
       )}
+
+      {waTarget && (() => {
+        const waPhone = normalizeWaPhone(waTarget.noTelp);
+        const waMeUrl = waPhone
+          ? `https://wa.me/${waPhone}?text=${encodeURIComponent(waMessage)}`
+          : null;
+        const missingWilayah = !waTarget.desaId || !waTarget.kelompokId || !waTarget.desaNama || !waTarget.kelompokNama;
+
+        return (
+          <Modal
+            onClose={() => setWaTarget(null)}
+            title={`Template WA Perbaikan — ${waTarget.name}`}
+          >
+            <div style={{ display: "grid", gap: 12, fontSize: 13 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  flexWrap: "wrap",
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: waPhone ? "#f0fdf4" : "#fffbeb",
+                  border: `1px solid ${waPhone ? "#bbf7d0" : "#fde68a"}`,
+                }}
+              >
+                <div style={{ display: "grid", gap: 2 }}>
+                  <div style={{ fontWeight: 700, color: "var(--ink)" }}>{waTarget.name}</div>
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                    Wilayah: {waTarget.desaNama || "—"} / {waTarget.kelompokNama || "—"}
+                    {missingWilayah && (
+                      <span style={{ color: "#b91c1c", fontWeight: 600, marginLeft: 6 }}>
+                        (Desa/Kelompok kosong)
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: waPhone ? "#15803d" : "#b45309" }}>
+                  {waPhone ? (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                      <IcoPhone size={13} /> {waTarget.noTelp} (wa.me/{waPhone})
+                    </span>
+                  ) : (
+                    <span>Nomor WA belum tercatat — gunakan tombol Salin Template</span>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ display: "grid", gap: 6 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
+                  Pilih Cepat Alasan Perbaikan
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {WA_REASON_PRESETS.map((preset) => {
+                    const active = waReason.trim() === preset.text;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => updateWaReason(preset.text)}
+                        style={{
+                          padding: "5px 10px",
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          border: active ? "1px solid #15803d" : "1px solid var(--line)",
+                          background: active ? "#dcfce7" : "var(--surface)",
+                          color: active ? "#166534" : "var(--ink)",
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <label style={{ display: "grid", gap: 5 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
+                  Alasan Perbaikan (bisa diedit)
+                </span>
+                <textarea
+                  rows={2}
+                  value={waReason}
+                  onChange={(e) => updateWaReason(e.target.value)}
+                  placeholder="Tulis alasan penolakan / hal yang perlu diperbaiki..."
+                  style={{
+                    width: "100%",
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    border: "1px solid var(--line)",
+                    fontSize: 12.5,
+                    fontFamily: "inherit",
+                    resize: "vertical",
+                  }}
+                />
+              </label>
+
+              <label style={{ display: "grid", gap: 5 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
+                    Preview Pesan WhatsApp
+                  </span>
+                  <span style={{ fontSize: 11, color: "var(--muted)" }}>
+                    Sudah termasuk link {getRegistrationFixUrl()}
+                  </span>
+                </div>
+                <textarea
+                  rows={9}
+                  value={waMessage}
+                  onChange={(e) => {
+                    setWaMessage(e.target.value);
+                    setWaCopied(false);
+                  }}
+                  style={{
+                    width: "100%",
+                    padding: "10px 12px",
+                    borderRadius: 8,
+                    border: "1px solid var(--line)",
+                    fontSize: 12.5,
+                    lineHeight: 1.5,
+                    fontFamily: "inherit",
+                    resize: "vertical",
+                    background: "#fafafa",
+                  }}
+                />
+              </label>
+
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setWaTarget(null)}
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => void copyWaTemplate()}
+                  style={{
+                    borderColor: waCopied ? "#86efac" : "var(--line)",
+                    background: waCopied ? "#f0fdf4" : undefined,
+                    color: waCopied ? "#15803d" : "var(--ink)",
+                  }}
+                >
+                  {waCopied ? <IcoCheck size={14} /> : <IcoCopy size={14} />}
+                  {waCopied ? "Tersalin!" : "Salin Template"}
+                </button>
+                {waMeUrl && (
+                  <a
+                    href={waMeUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-primary btn-sm"
+                    style={{
+                      background: "#15803d",
+                      borderColor: "#15803d",
+                      color: "#fff",
+                      textDecoration: "none",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <IcoMessage size={14} /> Buka wa.me <IcoExternal size={12} />
+                  </a>
+                )}
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
     </div>
   );
 }
