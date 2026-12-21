@@ -11,17 +11,53 @@ import { normalizeStoredImageUrl, verifyStoredImageExistsInR2 } from "../utils/i
 type Env = { DB: D1Database; JWT_SECRET: string; APP_ENCRYPTION_KEY?: string; R2_BUCKET?: R2Bucket; LLM_API_BASE_URL?: string; LLM_API_KEY?: string; LLM_MODEL?: string; [k: string]: unknown };
 const r = new Hono<{ Bindings: Env }>();
 
-// Cek kualitas wajah via Kenari System One (jev-1-14) — mendukung user login maupun token registrasi
+async function sha256Hex(input: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function generateFixCode(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let suffix = "";
+  for (let i = 0; i < bytes.length; i++) {
+    suffix += chars[bytes[i] % chars.length];
+  }
+  return `GNC-${suffix}`;
+}
+
+async function isValidInviteOrFixToken(d1: any, rawToken: string): Promise<boolean> {
+  const clean = rawToken.trim();
+  if (!clean) return false;
+  const hash = await sha256Hex(clean);
+  const invite: any = await d1
+    .prepare("SELECT status, expires_at FROM invites WHERE token_hash = ?")
+    .bind(hash)
+    .first();
+  if (invite && invite.status !== "revoked" && (!invite.expires_at || new Date(invite.expires_at).getTime() >= Date.now())) {
+    return true;
+  }
+  const upperHash = clean === clean.toUpperCase() ? hash : await sha256Hex(clean.toUpperCase());
+  const fixToken: any = await d1
+    .prepare("SELECT expires_at, consumed_at FROM magic_tokens WHERE token_hash = ? AND email LIKE 'fix:%'")
+    .bind(upperHash)
+    .first();
+  if (fixToken && !fixToken.consumed_at && (!fixToken.expires_at || new Date(fixToken.expires_at).getTime() >= Date.now())) {
+    return true;
+  }
+  return false;
+}
+
+// Cek kualitas wajah via Kenari System One (jev-1-14) — mendukung user login maupun token registrasi / kode perbaikan
 r.post("/face/check-quality", optionalAuth(), async (c) => {
   const session = c.get("user" as any) as any;
   const body: any = await c.req.json().catch(() => ({}));
   if (!session) {
     const inviteToken = typeof body.inviteToken === "string" ? body.inviteToken.trim() : "";
     if (!inviteToken) return c.json({ error: "Autentikasi diperlukan" }, 401);
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(inviteToken));
-    const hash = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-    const invite: any = await (c.env.DB as any).prepare("SELECT status, expires_at FROM invites WHERE token_hash = ?").bind(hash).first();
-    if (!invite || invite.status === "revoked" || (invite.expires_at && new Date(invite.expires_at).getTime() < Date.now())) {
+    const valid = await isValidInviteOrFixToken(c.env.DB as any, inviteToken);
+    if (!valid) {
       return c.json({ error: "Token registrasi tidak valid atau kadaluarsa" }, 401);
     }
   }
@@ -95,18 +131,15 @@ r.post("/upload/presign", requireAuth(), async (c) => {
   });
 });
 
-// 1b. Presign endpoint khusus registrasi mandiri dengan invite token valid
+// 1b. Presign endpoint khusus registrasi mandiri dengan invite token / kode perbaikan valid
 r.post("/upload/presign-invite", async (c) => {
   const body: any = await c.req.json().catch(() => ({}));
   const inviteToken = String(body.inviteToken || "").trim();
   if (!inviteToken) return c.json({ error: "Token undangan wajib" }, 400);
 
-  const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(inviteToken));
-  const hash = Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  const invite: any = await (c.env.DB as any).prepare("SELECT * FROM invites WHERE token_hash = ?").bind(hash).first();
-  if (!invite || invite.status === "revoked") return c.json({ error: "Token undangan tidak valid" }, 403);
-  if (invite.expires_at && new Date(invite.expires_at).getTime() < Date.now()) {
-    return c.json({ error: "Token undangan telah kadaluarsa" }, 410);
+  const valid = await isValidInviteOrFixToken(c.env.DB as any, inviteToken);
+  if (!valid) {
+    return c.json({ error: "Token undangan atau kode perbaikan tidak valid / telah kadaluarsa" }, 403);
   }
 
   const filename = String(body.filename || "profil.jpg").replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -572,6 +605,58 @@ r.post("/admin/registrations/:userId/reject", requireAuth(), async (c) => {
     });
   } catch {}
   return c.json({ success: true });
+});
+
+// ── Admin: Buat link + kode khusus perbaikan data untuk pendaftaran yang ditolak ──
+r.post("/admin/registrations/:userId/fix-link", requireAuth(), async (c) => {
+  const session = c.get("user" as any) as any;
+  if (!["admin_daerah", "admin_desa", "admin_kelompok"].includes(session.role)) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+  const targetUserId = c.req.param("userId");
+  const db = getDb(c.env);
+  const target: any = await db.query.users.findFirst({ where: eq(users.id, targetUserId) });
+  if (!target || target.role !== "generus") {
+    return c.json({ error: "Pendaftaran anggota tidak ditemukan" }, 404);
+  }
+  if (target.approvalStatus !== "rejected") {
+    return c.json({ error: "Link perbaikan hanya dapat dibuat untuk pendaftaran berstatus ditolak" }, 400);
+  }
+
+  // Scope wilayah ketat
+  if (session.role === "admin_desa" && Number(target.desaId) !== Number(session.desaId)) {
+    return c.json({ error: "Admin Desa hanya dapat membuat link perbaikan di desanya sendiri" }, 403);
+  }
+  if (session.role === "admin_kelompok" && Number(target.kelompokId) !== Number(session.kelompokId)) {
+    return c.json({ error: "Admin Kelompok hanya dapat membuat link perbaikan di kelompoknya sendiri" }, 403);
+  }
+
+  const d1 = c.env.DB as any;
+  const fixEmailKey = `fix:${targetUserId}`;
+  const nowIso = new Date().toISOString();
+
+  // Cabut kode lama yang belum dipakai untuk user ini agar selalu 1 kode aktif
+  await d1
+    .prepare("UPDATE magic_tokens SET consumed_at = ? WHERE email = ? AND consumed_at IS NULL")
+    .bind(nowIso, fixEmailKey)
+    .run();
+
+  const code = generateFixCode();
+  const tokenHash = await sha256Hex(code);
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  await d1
+    .prepare(
+      "INSERT INTO magic_tokens (id, generus_id, email, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    .bind(crypto.randomUUID(), target.generusId ?? null, fixEmailKey, tokenHash, expiresAt, nowIso)
+    .run();
+
+  return c.json({
+    code,
+    path: `/daftar?kode=${encodeURIComponent(code)}`,
+    expiresAt,
+  });
 });
 
 // ── Admin: list ajuan izin member (izinSumber="ajuan"), scope wilayah ──

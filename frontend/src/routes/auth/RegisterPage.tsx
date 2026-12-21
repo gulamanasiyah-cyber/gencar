@@ -44,20 +44,60 @@ type RegisteredMember = {
   password: string;
 };
 
+type FixPrefill = {
+  foto: string;
+  hasExistingFaceEmbedding: boolean;
+  nama: string;
+  namaAyah: string;
+  namaIbu: string;
+  tempatLahir: string;
+  tanggalLahir: string;
+  noTelp: string;
+  noTelpOrtu: string;
+  jenjang: Jenjang;
+  pendidikan: string;
+  kelas: string;
+  namaSekolah: string;
+  jurusan: string;
+  semester: string;
+  pekerjaan: string;
+  jabatan: string;
+  jenisKelamin: "L" | "P";
+  kategoriMudaMudi: "pribumi" | "perantauan";
+  asalDaerah: string;
+  domisiliAnak: string;
+  isOrtuSama: boolean;
+  domisiliOrtu: string;
+  desa: string;
+  kelompok: string;
+  email: string;
+};
+
+type FixResolveResponse = InviteScope & {
+  mode: "fix";
+  kode: string;
+  prefill: FixPrefill;
+};
+
 export default function RegisterPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { features } = useFeatureFlags();
   const requireFaceCheck = Boolean(features.selfiePresensi);
   const token = (params.get("invite") || "").trim();
+  const fixCode = (params.get("kode") || params.get("fix") || "").trim().toUpperCase();
+  const isFixMode = Boolean(fixCode);
+  const effectiveUploadToken = token || fixCode;
 
   // Stepper state (1: Identitas & Profesi, 2: Domisili & Akun, 3: Ringkasan & Konfirmasi)
   const [s, setS] = useState(1);
 
-  // Invite state
+  // Invite / Fix state
   const [loadingInvite, setLoadingInvite] = useState(true);
   const [inviteScope, setInviteScope] = useState<InviteScope | null>(null);
   const [inviteErr, setInviteErr] = useState<string | null>(null);
+  const [existingFoto, setExistingFoto] = useState<string>("");
+  const [hasExistingFaceEmbedding, setHasExistingFaceEmbedding] = useState(false);
 
   // Form state
   const [form, setForm] = useState({
@@ -113,14 +153,63 @@ export default function RegisterPage() {
   const [downloading, setDownloading] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
 
-  // 1. Resolve invite token
+  // 1. Resolve invite token OR fix code
   useEffect(() => {
-    if (!token) {
+    if (!token && !fixCode) {
       setLoadingInvite(false);
-      setInviteErr("Link pendaftaran tidak memiliki token undangan.");
+      setInviteErr("Link pendaftaran tidak memiliki token undangan atau kode perbaikan.");
       return;
     }
     let cancel = false;
+    if (fixCode) {
+      apiFetch<FixResolveResponse>(`/api/auth/registration-fix/resolve?kode=${encodeURIComponent(fixCode)}`)
+        .then((res) => {
+          if (cancel) return;
+          setInviteScope(res);
+          const p = res.prefill;
+          if (p) {
+            setExistingFoto(p.foto || "");
+            setHasExistingFaceEmbedding(Boolean(p.hasExistingFaceEmbedding));
+            setForm({
+              foto: p.foto || "",
+              nama: p.nama || "",
+              namaAyah: p.namaAyah || "",
+              namaIbu: p.namaIbu || "",
+              tempatLahir: p.tempatLahir || "",
+              tanggalLahir: p.tanggalLahir || "",
+              noTelp: p.noTelp || "",
+              noTelpOrtu: p.noTelpOrtu || "",
+              jenjang: p.jenjang === "USMAN" ? "USMAN" : "Generus",
+              pendidikan: p.pendidikan || (p.jenjang === "USMAN" ? "SMA" : "SMP"),
+              kelas: p.kelas || (p.jenjang === "USMAN" ? "" : "Kelas 7"),
+              namaSekolah: p.namaSekolah || "",
+              jurusan: p.jurusan || "",
+              semester: p.semester || "",
+              pekerjaan: p.pekerjaan || "",
+              jabatan: p.jabatan || "",
+              jenisKelamin: p.jenisKelamin === "P" ? "P" : "L",
+              kategoriMudaMudi: p.kategoriMudaMudi === "perantauan" ? "perantauan" : "pribumi",
+              asalDaerah: p.asalDaerah || "",
+              domisiliAnak: p.domisiliAnak || "",
+              isOrtuSama: p.isOrtuSama ?? true,
+              domisiliOrtu: p.domisiliOrtu || "",
+              desa: p.desa || res.desaNama || "",
+              kelompok: p.kelompok || res.kelompokNama || "",
+            });
+            setEmail(p.email || "");
+            setPersetujuan(true);
+          }
+          setLoadingInvite(false);
+        })
+        .catch((e: unknown) => {
+          if (cancel) return;
+          const msg = e instanceof Error ? e.message : String(e);
+          setInviteErr(msg || "Link atau kode perbaikan tidak valid.");
+          setLoadingInvite(false);
+        });
+      return () => { cancel = true; };
+    }
+
     apiFetch<InviteScope>(`/api/auth/invite/resolve?token=${encodeURIComponent(token)}`)
       .then((res) => {
         if (cancel) return;
@@ -136,7 +225,7 @@ export default function RegisterPage() {
         setLoadingInvite(false);
       });
     return () => { cancel = true; };
-  }, [token]);
+  }, [token, fixCode]);
 
   // 2. Fetch wilayah options if scope allows picking (jangan auto-pilih desa/kelompok pertama)
   useEffect(() => {
@@ -223,7 +312,18 @@ export default function RegisterPage() {
 
   // Validations per step
   const needAsal = form.kategoriMudaMudi === "perantauan" && !form.asalDaerah.trim();
-  const fotoOk = Boolean(form.foto && (!requireFaceCheck || faceData) && (faceData || qualityImageBase64));
+  const isKeepingExistingFoto = Boolean(
+    isFixMode &&
+    existingFoto &&
+    form.foto === existingFoto &&
+    !faceData &&
+    !qualityImageBase64
+  );
+  const existingFotoOk = Boolean(isKeepingExistingFoto && (!requireFaceCheck || hasExistingFaceEmbedding));
+  const fotoOk = Boolean(
+    form.foto &&
+    (existingFotoOk || ((!requireFaceCheck || faceData) && (faceData || qualityImageBase64)))
+  );
   const needDesa = inviteScope?.scopeRole === "admin_daerah" && !form.desa.trim();
   const needKelompok =
     (inviteScope?.scopeRole === "admin_daerah" ||
@@ -256,7 +356,10 @@ export default function RegisterPage() {
     form.domisiliAnak.trim().length >= 3 &&
     (form.isOrtuSama || form.domisiliOrtu.trim().length >= 3);
   const canNext2 = (isGenerus ? step2GenerusOk : step2UsmanOk) && domisiliOk;
-  const canSubmit3 = email.trim().length >= 5 && pw.length >= 8 && pw === pw2 && persetujuan;
+  const passwordValid3 = isFixMode
+    ? (pw.length === 0 && pw2.length === 0) || (pw.length >= 8 && pw === pw2)
+    : pw.length >= 8 && pw === pw2;
+  const canSubmit3 = email.trim().length >= 5 && passwordValid3 && persetujuan;
 
   async function handleRegister() {
     if (saving) return;
@@ -279,8 +382,10 @@ export default function RegisterPage() {
     if (form.domisiliAnak.trim().length < 3) { setSaveErr("Domisili tempat tinggal wajib (min 3 karakter)."); return; }
     if (!form.isOrtuSama && form.domisiliOrtu.trim().length < 3) { setSaveErr("Domisili ortu wajib jika ortu beda."); return; }
     if (!email.trim()) { setSaveErr("Email Google / akun wajib diisi."); return; }
-    if (pw.length < 8) { setSaveErr("Kata sandi minimal 8 karakter."); return; }
-    if (pw !== pw2) { setSaveErr("Konfirmasi kata sandi tidak cocok."); return; }
+    if (!isFixMode || pw.length > 0 || pw2.length > 0) {
+      if (pw.length < 8) { setSaveErr("Kata sandi minimal 8 karakter."); return; }
+      if (pw !== pw2) { setSaveErr("Konfirmasi kata sandi tidak cocok."); return; }
+    }
     if (!persetujuan) { setSaveErr("Anda wajib menyetujui penggunaan biodata untuk kelancaran kegiatan jama'ah."); return; }
 
     setSaveErr(null);
@@ -305,10 +410,11 @@ export default function RegisterPage() {
       }
 
       const faceImgToVerify = faceData?.imageBase64 || qualityImageBase64 || undefined;
-      const res = await apiFetch<{ success: boolean; pendingApproval?: boolean; token?: string; member: RegisteredMember }>("/api/auth/invite/register", {
+      const endpoint = isFixMode ? "/api/auth/registration-fix/submit" : "/api/auth/invite/register";
+      const res = await apiFetch<{ success: boolean; pendingApproval?: boolean; token?: string; member: RegisteredMember }>(endpoint, {
         method: "POST",
         body: JSON.stringify({
-          token,
+          ...(isFixMode ? { kode: fixCode } : { token }),
           foto: form.foto || undefined,
           ...(requireFaceCheck && faceData
             ? { faceEmbedding: faceData.embedding }
@@ -341,7 +447,7 @@ export default function RegisterPage() {
           jabatan: !isGenerus ? form.jabatan.trim() || undefined : undefined,
           persetujuanBiodata: persetujuan ? 1 : 0,
           email: email.trim().toLowerCase(),
-          password: pw,
+          ...(pw ? { password: pw } : {}),
           desaId,
           kelompokId,
         }),
@@ -640,13 +746,15 @@ export default function RegisterPage() {
       <div className="auth-form-pane" style={{ overflowY: "auto" }}>
         <div className="auth-form-inner" style={{ maxWidth: 520, padding: "32px 16px 64px" }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--primary, #d03804)", fontWeight: 800, fontSize: 12, letterSpacing: "0.06em", textTransform: "uppercase" }}>
-            <ShieldCheck size={14} /> Formulir Pendaftaran Anggota
+            <ShieldCheck size={14} /> {isFixMode ? "Perbaikan Data Pendaftaran" : "Formulir Pendaftaran Anggota"}
           </div>
-          <h1 className="auth-form-title" style={{ marginTop: 8, marginBottom: 16 }}>Registrasi Anggota Baru</h1>
+          <h1 className="auth-form-title" style={{ marginTop: 8, marginBottom: 16 }}>
+            {isFixMode ? "Lengkapi Data Pendaftaran" : "Registrasi Anggota Baru"}
+          </h1>
 
           {loadingInvite && (
             <div style={{ padding: 14, borderRadius: 12, border: "1px solid var(--line)", background: "#fff" }} className="muted">
-              Memverifikasi link undangan pendaftaran…
+              {isFixMode ? "Memuat data pendaftaran sebelumnya…" : "Memverifikasi link undangan pendaftaran…"}
             </div>
           )}
 
@@ -671,24 +779,49 @@ export default function RegisterPage() {
                 Langkah {s}/3 &bull; {s === 1 ? "Biodata Utama" : s === 2 ? (isGenerus ? "Pendidikan & Domisili (Generus)" : "Pendidikan, Pekerjaan & Domisili (USMAN)") : "Review, Akun & Persetujuan"}
               </div>
 
-              {/* Scope Info Card */}
-              <div style={{
-                padding: "10px 12px",
-                borderRadius: 12,
-                background: "var(--surface-sunken, #f8fafc)",
-                border: "1px solid var(--line, #e2e8f0)",
-                fontSize: 12,
-                display: "grid",
-                gap: 4,
-                marginBottom: 16,
-              }}>
-                <div style={{ fontWeight: 800, color: "var(--ink)" }}>Wilayah Pendaftaran Resmi:</div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                  <span className="pill pill-slate" style={{ fontSize: 10 }}>Daerah Cengkareng</span>
-                  {inviteScope.desaNama && <span className="pill pill-emerald" style={{ fontSize: 10 }}>Desa {inviteScope.desaNama}</span>}
-                  {inviteScope.kelompokNama && <span className="pill pill-amber" style={{ fontSize: 10 }}>Kelompok {inviteScope.kelompokNama}</span>}
+              {/* Scope Info Card / Fix Mode Banner */}
+              {isFixMode ? (
+                <div style={{
+                  padding: "12px 14px",
+                  borderRadius: 12,
+                  background: "#fffbeb",
+                  border: "1px solid #fde68a",
+                  fontSize: 12.5,
+                  color: "#92400e",
+                  display: "grid",
+                  gap: 4,
+                  marginBottom: 16,
+                  lineHeight: 1.45,
+                }}>
+                  <div style={{ fontWeight: 800, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <span>Mode Lengkapi Data</span>
+                    <span style={{ fontFamily: "monospace", fontSize: 11, background: "#fef3c7", border: "1px solid #fcd34d", padding: "1px 6px", borderRadius: 6 }}>
+                      {fixCode}
+                    </span>
+                  </div>
+                  <div>
+                    Data yang sudah kamu isi sebelumnya otomatis terisi. Silakan lengkapi atau perbaiki bagian yang kurang (misalnya <b>Desa &amp; Kelompok</b> atau foto), lalu kirim ulang.
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div style={{
+                  padding: "10px 12px",
+                  borderRadius: 12,
+                  background: "var(--surface-sunken, #f8fafc)",
+                  border: "1px solid var(--line, #e2e8f0)",
+                  fontSize: 12,
+                  display: "grid",
+                  gap: 4,
+                  marginBottom: 16,
+                }}>
+                  <div style={{ fontWeight: 800, color: "var(--ink)" }}>Wilayah Pendaftaran Resmi:</div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    <span className="pill pill-slate" style={{ fontSize: 10 }}>Daerah Cengkareng</span>
+                    {inviteScope.desaNama && <span className="pill pill-emerald" style={{ fontSize: 10 }}>Desa {inviteScope.desaNama}</span>}
+                    {inviteScope.kelompokNama && <span className="pill pill-amber" style={{ fontSize: 10 }}>Kelompok {inviteScope.kelompokNama}</span>}
+                  </div>
+                </div>
+              )}
 
               {/* ── STEP 1: BIODATA UTAMA ── */}
               {s === 1 && (
@@ -696,7 +829,7 @@ export default function RegisterPage() {
                   <ProfilePhotoPicker
                     value={form.foto}
                     onChange={(v) => setForm({ ...form, foto: v })}
-                    inviteToken={token}
+                    inviteToken={effectiveUploadToken}
                     label="Foto Profil (Wajib Wajah Jelas) *"
                     requireFaceEnrollment={requireFaceCheck}
                     requireKenariQuality={true}
@@ -1230,16 +1363,22 @@ export default function RegisterPage() {
                       </div>
                     </div>
 
+                    {isFixMode && (
+                      <div style={{ fontSize: 11.5, color: "var(--muted)", background: "var(--surface-sunken, #f8fafc)", border: "1px solid var(--line)", borderRadius: 8, padding: "7px 10px" }}>
+                        Opsional: kosongkan kolom kata sandi di bawah jika ingin tetap memakai kata sandi yang sebelumnya kamu buat.
+                      </div>
+                    )}
+
                     <div className="form-grid-2">
                       <div className="field">
-                        <label>Kata Sandi (Min 8) *</label>
+                        <label>{isFixMode ? "Kata Sandi Baru (Opsional)" : "Kata Sandi (Min 8) *"}</label>
                         <div style={{ position: "relative" }}>
                           <input
                             type={showPw ? "text" : "password"}
-                            required
+                            required={!isFixMode}
                             value={pw}
                             onChange={(e) => setPw(e.target.value)}
-                            placeholder="••••••••"
+                            placeholder={isFixMode ? "Kosongkan jika tetap" : "••••••••"}
                             style={{ paddingLeft: 36, paddingRight: 36, width: "100%" }}
                           />
                           <Lock size={16} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} />
@@ -1255,14 +1394,14 @@ export default function RegisterPage() {
                       </div>
 
                       <div className="field">
-                        <label>Ulangi Sandi *</label>
+                        <label>{isFixMode ? "Ulangi Sandi Baru" : "Ulangi Sandi *"}</label>
                         <div style={{ position: "relative" }}>
                           <input
                             type={showPw ? "text" : "password"}
-                            required
+                            required={!isFixMode}
                             value={pw2}
                             onChange={(e) => setPw2(e.target.value)}
-                            placeholder="••••••••"
+                            placeholder={isFixMode ? "Kosongkan jika tetap" : "••••••••"}
                             style={{ paddingLeft: 36, width: "100%" }}
                           />
                           <Lock size={16} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--muted)" }} />
@@ -1311,7 +1450,7 @@ export default function RegisterPage() {
                       disabled={saving || !canSubmit3}
                       onClick={() => void handleRegister()}
                     >
-                      {saving ? "Menyimpan…" : "SUBMIT"}
+                      {saving ? "Menyimpan…" : (isFixMode ? "KIRIM ULANG DATA" : "SUBMIT")}
                     </button>
                   </div>
                 </div>

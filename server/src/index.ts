@@ -619,6 +619,381 @@ app.post("/api/auth/invite/register", async (c) => {
   });
 });
 
+// ── Perbaikan Data Pendaftaran (Link + Kode Khusus dari Admin) ──
+function stripRejectedEmailPrefix(raw: string): string {
+  return String(raw || "").replace(/^rejected_\d+_/, "");
+}
+
+app.get("/api/auth/registration-fix/resolve", async (c) => {
+  const rawKode = (c.req.query("kode") || c.req.query("code") || "").trim().toUpperCase();
+  if (!rawKode) return c.json({ error: "Kode perbaikan wajib disertakan" }, 400);
+
+  const hash = await sha256(rawKode);
+  const d1 = c.env.DB as any;
+  const tokenRow: any = await d1
+    .prepare("SELECT * FROM magic_tokens WHERE token_hash = ? AND email LIKE 'fix:%'")
+    .bind(hash)
+    .first();
+
+  if (!tokenRow) {
+    return c.json({ error: "Link atau kode perbaikan tidak valid. Pastikan Anda membuka tautan lengkap dari pengurus." }, 404);
+  }
+  if (tokenRow.consumed_at) {
+    return c.json({ error: "Kode perbaikan ini sudah pernah digunakan atau telah diganti dengan kode baru." }, 410);
+  }
+  if (tokenRow.expires_at && new Date(tokenRow.expires_at).getTime() < Date.now()) {
+    return c.json({ error: "Kode perbaikan telah kadaluarsa. Silakan minta link perbaikan baru ke pengurus." }, 410);
+  }
+
+  const targetUserId = String(tokenRow.email).slice(4);
+  const dbInst = db(c);
+  const { users, generus } = schema;
+  const { eq } = await import("drizzle-orm");
+
+  const targetUser: any = await dbInst.query.users.findFirst({ where: eq(users.id, targetUserId) });
+  if (!targetUser || targetUser.role !== "generus") {
+    return c.json({ error: "Data pendaftaran tidak ditemukan" }, 404);
+  }
+  if (targetUser.approvalStatus !== "rejected") {
+    return c.json({ error: "Pendaftaran ini sudah diajukan ulang atau sudah disetujui." }, 410);
+  }
+
+  const gRow: any = targetUser.generusId
+    ? await dbInst.query.generus.findFirst({ where: eq(generus.id, targetUser.generusId) })
+    : null;
+
+  const desaId = gRow?.desaId ?? targetUser.desaId ?? null;
+  const kelompokId = gRow?.kelompokId ?? targetUser.kelompokId ?? null;
+  let desaNama: string | null = null;
+  let kelompokNama: string | null = null;
+  if (desaId) {
+    const dRow: any = await d1.prepare("SELECT nama FROM desa WHERE id = ?").bind(desaId).first();
+    desaNama = dRow?.nama || null;
+  }
+  if (kelompokId) {
+    const kRow: any = await d1.prepare("SELECT nama FROM kelompok WHERE id = ?").bind(kelompokId).first();
+    kelompokNama = kRow?.nama || null;
+  }
+
+  const ortuParts = String(gRow?.namaOrtu || "").split(/\s*\/\s*/).map((s: string) => s.trim()).filter(Boolean);
+  const namaAyah = gRow?.namaAyah || ortuParts[0] || "";
+  const namaIbu = gRow?.namaIbu || ortuParts[1] || "";
+  const rawKat = String(gRow?.kategori || "");
+  const jenjang = rawKat === "USMAN" || rawKat === "Usia Mandiri" ? "USMAN" : "Generus";
+
+  return c.json({
+    ok: true,
+    mode: "fix",
+    kode: rawKode,
+    expiresAt: tokenRow.expires_at,
+    scopeRole: "admin_daerah",
+    desaId,
+    kelompokId,
+    desaNama,
+    kelompokNama,
+    prefill: {
+      foto: gRow?.foto || "",
+      hasExistingFaceEmbedding: Boolean(gRow?.faceEmbedding),
+      nama: gRow?.nama || targetUser.name || "",
+      namaAyah,
+      namaIbu,
+      tempatLahir: gRow?.tempatLahir || "",
+      tanggalLahir: gRow?.tanggalLahir || "",
+      noTelp: gRow?.noTelp || "",
+      noTelpOrtu: gRow?.noTelpOrtu || "",
+      jenjang,
+      pendidikan: gRow?.pendidikan || (jenjang === "Generus" ? "SMP" : "SMA"),
+      kelas: gRow?.kelas || (jenjang === "Generus" ? "Kelas 7" : ""),
+      namaSekolah: gRow?.namaSekolah || "",
+      jurusan: gRow?.jurusan || "",
+      semester: gRow?.semester || "",
+      pekerjaan: gRow?.pekerjaan || "",
+      jabatan: gRow?.jabatan || "",
+      jenisKelamin: gRow?.jenisKelamin === "P" ? "P" : "L",
+      kategoriMudaMudi: gRow?.kategoriMudaMudi === "perantauan" ? "perantauan" : "pribumi",
+      asalDaerah: gRow?.asalDaerah || "",
+      domisiliAnak: gRow?.domisiliAnak || gRow?.alamat || "",
+      isOrtuSama: gRow?.isDomisiliOrtuSama == null ? true : Boolean(gRow.isDomisiliOrtuSama),
+      domisiliOrtu: gRow?.domisiliOrtu || "",
+      desa: desaNama || "",
+      kelompok: kelompokNama || "",
+      email: stripRejectedEmailPrefix(targetUser.email),
+    },
+  });
+});
+
+app.post("/api/auth/registration-fix/submit", async (c) => {
+  const body = await c.req.json().catch(() => ({} as any));
+  const {
+    kode, nama, email, password, jenisKelamin, kategoriUsia, kategori, kategoriMudaMudi, asalDaerah,
+    tempatLahir, tanggalLahir, noTelp, noTelpOrtu, namaOrtu, namaAyah, namaIbu, domisiliAnak, isOrtuSama, domisiliOrtu,
+    alamat, pendidikan, kelas, namaSekolah, jurusan, semester, pekerjaan, jabatan, persetujuanBiodata,
+    foto, faceEmbedding, faceImageBase64, desaId: rawDesaId, kelompokId: rawKelompokId,
+  } = body;
+
+  const cleanKode = String(kode || "").trim().toUpperCase();
+  if (!cleanKode) return c.json({ error: "Kode perbaikan wajib disertakan" }, 400);
+
+  const hash = await sha256(cleanKode);
+  const d1 = c.env.DB as any;
+  const tokenRow: any = await d1
+    .prepare("SELECT * FROM magic_tokens WHERE token_hash = ? AND email LIKE 'fix:%'")
+    .bind(hash)
+    .first();
+
+  if (!tokenRow) return c.json({ error: "Kode perbaikan tidak valid" }, 404);
+  if (tokenRow.consumed_at) return c.json({ error: "Kode perbaikan ini sudah digunakan" }, 410);
+  if (tokenRow.expires_at && new Date(tokenRow.expires_at).getTime() < Date.now()) {
+    return c.json({ error: "Kode perbaikan telah kadaluarsa" }, 410);
+  }
+
+  const targetUserId = String(tokenRow.email).slice(4);
+  const dbInst = db(c);
+  const { users, generus } = schema;
+  const { eq, ne, or, and, isNull } = await import("drizzle-orm");
+
+  const targetUser: any = await dbInst.query.users.findFirst({ where: eq(users.id, targetUserId) });
+  if (!targetUser || targetUser.role !== "generus") {
+    return c.json({ error: "Data pendaftaran tidak ditemukan" }, 404);
+  }
+  if (targetUser.approvalStatus !== "rejected") {
+    return c.json({ error: "Pendaftaran ini sudah diajukan ulang atau sudah disetujui." }, 410);
+  }
+
+  const existingGenerus: any = targetUser.generusId
+    ? await dbInst.query.generus.findFirst({ where: eq(generus.id, targetUser.generusId) })
+    : null;
+
+  if (!nama || !String(nama).trim()) return c.json({ error: "Nama lengkap wajib diisi" }, 400);
+  if (!jenisKelamin || (jenisKelamin !== "L" && jenisKelamin !== "P")) return c.json({ error: "Jenis kelamin wajib dipilih (L/P)" }, 400);
+  if (!tempatLahir || !String(tempatLahir).trim()) return c.json({ error: "Tempat lahir wajib diisi" }, 400);
+  if (!tanggalLahir) return c.json({ error: "Tanggal lahir wajib diisi" }, 400);
+  if (!noTelp || !String(noTelp).trim()) return c.json({ error: "Nomor WhatsApp / HP wajib diisi" }, 400);
+  if (!persetujuanBiodata) return c.json({ error: "Persetujuan penggunaan biodata wajib dicentang" }, 400);
+  if (!email || !String(email).trim()) return c.json({ error: "Email Google / akun wajib diisi" }, 400);
+
+  const cleanPassword = typeof password === "string" ? password : "";
+  if (cleanPassword && cleanPassword.length < 8) {
+    return c.json({ error: "Kata sandi baru minimal 8 karakter (atau kosongkan untuk memakai sandi lama)" }, 400);
+  }
+
+  const finalFoto = typeof foto === "string" && foto.trim() ? foto.trim() : (existingGenerus?.foto || "");
+  if (!finalFoto) {
+    return c.json({ error: "Foto profil wajah jelas wajib diunggah." }, 400);
+  }
+
+  const { getFeatureFlags } = await import("./utils/featureFlags");
+  const flags = await getFeatureFlags(c.env as any);
+  const requireSelfie = Boolean(flags.selfiePresensi);
+
+  const { parseEmbedding, verifyFaceQualityWithKenari } = await import("./services/faceVerification");
+  const parsedFaceEmbedding = parseEmbedding(faceEmbedding);
+  const isKeepingExistingPhoto = Boolean(existingGenerus?.foto && finalFoto === existingGenerus.foto && !faceImageBase64);
+
+  if (!isKeepingExistingPhoto) {
+    if (requireSelfie && !parsedFaceEmbedding) {
+      return c.json({ error: "Verifikasi wajah pada foto profil baru belum selesai. Unggah ulang foto wajah yang jelas." }, 400);
+    }
+    const hasKenariKey = Boolean(typeof (c.env as any)?.LLM_API_KEY === "string" && (c.env as any).LLM_API_KEY.trim());
+    if (typeof faceImageBase64 === "string" && faceImageBase64.trim()) {
+      const quality = await verifyFaceQualityWithKenari(c.env as any, faceImageBase64);
+      if (!quality.ok) {
+        return c.json({ error: quality.reason || "Wajah pada foto profil tidak terlihat jelas.", code: "FACE_QUALITY_FAILED" }, 400);
+      }
+    } else if (hasKenariKey) {
+      return c.json({ error: "Verifikasi foto profil wajah jelas wajib diselesaikan sebelum mengirim ulang.", code: "FACE_QUALITY_REQUIRED" }, 400);
+    }
+  } else if (requireSelfie && !existingGenerus?.faceEmbedding && !parsedFaceEmbedding) {
+    return c.json({ error: "Foto profil perlu diunggah ulang agar lolos verifikasi wajah." }, 400);
+  }
+
+  const cleanEmail = String(email).trim().toLowerCase();
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(cleanEmail)) return c.json({ error: "Format email tidak valid" }, 400);
+
+  const finalDesaId = rawDesaId ? Number(rawDesaId) : null;
+  const finalKelompokId = rawKelompokId ? Number(rawKelompokId) : null;
+  if (!finalDesaId) return c.json({ error: "Desa wajib dipilih." }, 400);
+  if (!finalKelompokId) return c.json({ error: "Kelompok wajib dipilih." }, 400);
+
+  const kelompokMatch: any = await d1
+    .prepare("SELECT id, desa_id FROM kelompok WHERE id = ?")
+    .bind(finalKelompokId)
+    .first();
+  if (!kelompokMatch || Number(kelompokMatch.desa_id) !== Number(finalDesaId)) {
+    return c.json({ error: "Kelompok yang dipilih tidak sesuai dengan Desa." }, 400);
+  }
+
+  // Cek duplikasi email aktif (kecuali akun target sendiri)
+  const existingEmailUser: any = await dbInst.query.users.findFirst({
+    where: and(eq(users.email, cleanEmail), isNull(users.deletedAt), ne(users.id, targetUser.id)),
+  });
+  if (existingEmailUser) {
+    return c.json({ error: "Email sudah digunakan oleh akun lain. Gunakan email lain." }, 409);
+  }
+
+  // Cek duplikasi generus aktif (kecuali generus target sendiri)
+  const dupeConditions: any[] = [
+    isNull(generus.deletedAt),
+    or(
+      and(eq(generus.nama, String(nama).trim()), eq(generus.tanggalLahir, String(tanggalLahir))),
+      eq(generus.noTelp, String(noTelp).trim())
+    ),
+  ];
+  if (existingGenerus?.id) {
+    dupeConditions.push(ne(generus.id, existingGenerus.id));
+  }
+  const dupes: any = await dbInst.query.generus.findFirst({ where: and(...dupeConditions) });
+  if (dupes) {
+    return c.json({ error: `Data anggota dengan nama "${nama}" atau nomor HP "${noTelp}" sudah terdaftar.` }, 409);
+  }
+
+  const nowIso = new Date().toISOString();
+  const resolvedJenjang = kategori === "USMAN" || kategori === "Usia Mandiri" ? "USMAN" : "Generus";
+  const cleanAyah = namaAyah ? String(namaAyah).trim() : null;
+  const cleanIbu = namaIbu ? String(namaIbu).trim() : null;
+  const combinedOrtu = namaOrtu
+    ? String(namaOrtu).trim()
+    : [cleanAyah, cleanIbu].filter(Boolean).join(" / ") || null;
+  const derivedKategoriUsia = kategoriUsia || (
+    resolvedJenjang === "Generus"
+      ? (pendidikan === "SMP" ? "SMP" : "SMA")
+      : (pendidikan === "Sedang menempuh perguruan tinggi" ? "Kuliah" : "Mandiri")
+  );
+
+  let generusId = existingGenerus?.id || crypto.randomUUID();
+  const nomorUnik = existingGenerus?.nomorUnik || `GNR${Math.floor(100000 + Math.random() * 900000)}`;
+
+  const generusPayload = {
+    nama: String(nama).trim(),
+    namaOrtu: combinedOrtu,
+    namaAyah: cleanAyah,
+    namaIbu: cleanIbu,
+    tempatLahir: String(tempatLahir).trim(),
+    tanggalLahir: String(tanggalLahir),
+    jenisKelamin: jenisKelamin === "P" ? "P" : "L",
+    kategoriUsia: derivedKategoriUsia as any,
+    kategori: resolvedJenjang as any,
+    kategoriMudaMudi: kategoriMudaMudi || "pribumi",
+    asalDaerah: asalDaerah ? String(asalDaerah).trim() : null,
+    domisiliAnak: domisiliAnak ? String(domisiliAnak).trim() : (alamat ? String(alamat).trim() : null),
+    domisiliOrtu: domisiliOrtu ? String(domisiliOrtu).trim() : null,
+    isDomisiliOrtuSama: isOrtuSama != null ? (isOrtuSama ? 1 : 0) : 1,
+    alamat: alamat ? String(alamat).trim() : (domisiliAnak ? String(domisiliAnak).trim() : null),
+    noTelp: String(noTelp).trim(),
+    noTelpOrtu: noTelpOrtu ? String(noTelpOrtu).trim() : null,
+    pendidikan: pendidikan || (resolvedJenjang === "Generus" ? "SMP" : "SMA"),
+    kelas: resolvedJenjang === "Generus" && kelas ? String(kelas).trim() : null,
+    namaSekolah: resolvedJenjang === "Generus" && namaSekolah ? String(namaSekolah).trim() : null,
+    jurusan: jurusan ? String(jurusan).trim() : null,
+    semester: resolvedJenjang === "USMAN" && semester ? String(semester).trim() : null,
+    pekerjaan: resolvedJenjang === "USMAN" && pekerjaan ? String(pekerjaan).trim() : null,
+    jabatan: resolvedJenjang === "USMAN" && jabatan ? String(jabatan).trim() : null,
+    persetujuanBiodata: persetujuanBiodata ? 1 : 0,
+    foto: finalFoto,
+    ...(parsedFaceEmbedding
+      ? { faceEmbedding: JSON.stringify(parsedFaceEmbedding), faceEnrolledAt: nowIso }
+      : {}),
+    desaId: finalDesaId,
+    kelompokId: finalKelompokId,
+    deletedAt: null,
+    updatedAt: nowIso,
+  };
+
+  if (existingGenerus) {
+    await dbInst.update(generus).set(generusPayload as any).where(eq(generus.id, existingGenerus.id));
+  } else {
+    await dbInst.insert(generus).values({
+      id: generusId,
+      nomorUnik,
+      isGenerus: 1,
+      ...generusPayload,
+    } as any);
+  }
+
+  let nextPasswordHash = targetUser.passwordHash;
+  let nextPasswordPlain = targetUser.passwordPlain;
+  if (cleanPassword) {
+    try {
+      const bcrypt: any = await import("bcryptjs");
+      nextPasswordHash = bcrypt.hashSync(cleanPassword, 12);
+    } catch { nextPasswordHash = cleanPassword; }
+    try {
+      const { encryptPasswordSymmetric } = await import("./services/crypto");
+      nextPasswordPlain = await encryptPasswordSymmetric(c.env as any, cleanPassword);
+    } catch {}
+  }
+
+  const needsApproval = Boolean(flags.registrationApproval);
+  await dbInst
+    .update(users)
+    .set({
+      name: String(nama).trim(),
+      email: cleanEmail,
+      passwordHash: nextPasswordHash,
+      passwordPlain: nextPasswordPlain,
+      generusId,
+      desaId: finalDesaId,
+      kelompokId: finalKelompokId,
+      approvalStatus: needsApproval ? "pending" : "approved",
+      approvedBy: null,
+      approvedAt: null,
+      deletedAt: null,
+    } as any)
+    .where(eq(users.id, targetUser.id));
+
+  // Tandai kode perbaikan sudah dipakai
+  await d1
+    .prepare("UPDATE magic_tokens SET consumed_at = ? WHERE id = ?")
+    .bind(nowIso, tokenRow.id)
+    .run();
+
+  let desaNama = "";
+  let kelompokNama = "";
+  const dRow: any = await d1.prepare("SELECT nama FROM desa WHERE id = ?").bind(finalDesaId).first();
+  desaNama = dRow?.nama || "";
+  const kRow: any = await d1.prepare("SELECT nama FROM kelompok WHERE id = ?").bind(finalKelompokId).first();
+  kelompokNama = kRow?.nama || "";
+
+  const memberPayload = {
+    id: generusId,
+    nama: String(nama).trim(),
+    nomorUnik,
+    desa: desaNama,
+    kelompok: kelompokNama,
+    email: cleanEmail,
+    password: cleanPassword || "(Tetap menggunakan sandi sebelumnya)",
+  };
+
+  if (needsApproval) {
+    return c.json({
+      success: true,
+      pendingApproval: true,
+      member: memberPayload,
+    });
+  }
+
+  const { setSessionCookie } = await import("./middleware/auth");
+  const { setCsrfCookie } = await import("./middleware/csrf");
+  const bearer = await setSessionCookie(c, {
+    userId: targetUser.id,
+    email: cleanEmail,
+    name: String(nama).trim(),
+    role: "generus",
+    desaId: finalDesaId,
+    kelompokId: finalKelompokId,
+    generusId,
+  } as any, c.env);
+  setCsrfCookie(c);
+
+  return c.json({
+    success: true,
+    pendingApproval: false,
+    token: bearer,
+    member: memberPayload,
+  });
+});
+
 // ── Internal / Test trigger: manual sweep alpha (bisa dipanggil admin atau test script) ──
 app.post("/api/_internal/alpha-sweep", async (c) => {
   const { extractToken, verifyToken } = await import("./middleware/auth");

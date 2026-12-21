@@ -12,6 +12,8 @@ import {
   MessageCircle as IcoMessage,
   Copy as IcoCopy,
   ExternalLink as IcoExternal,
+  Link2 as IcoLink,
+  RefreshCw as IcoRefresh,
 } from "lucide-react";
 import KpiCard from "../../components/admin/KpiCard";
 import SearchInput from "../../components/admin/SearchInput";
@@ -106,18 +108,20 @@ function getRegistrationFixUrl(): string {
   }
 }
 
-function buildWaCorrectionMessage(r: RegistrationRow, reason: string, fixUrl: string): string {
+function buildWaCorrectionMessage(r: RegistrationRow, reason: string, fixUrl: string, fixCode?: string | null): string {
   const cleanReason = reason.trim() || WA_REASON_PRESETS[0].text;
+  const codeLine = fixCode ? `Kode Perbaikan: *${fixCode}*` : null;
   return [
     `Assalamu'alaikum Wr. Wb. *${r.name}*,`,
     "",
     "Mohon maaf, pendaftaran akun Gencar kamu sebelumnya belum dapat kami setujui karena:",
     `• ${cleanReason}`,
     "",
-    "Silakan lakukan pendaftaran ulang / perbaikan data melalui tautan berikut:",
+    "Silakan lengkapi / perbaiki data melalui tautan khusus berikut (data yang sudah kamu isi sebelumnya otomatis terisi, tinggal lengkapi bagian yang kurang):",
     fixUrl,
+    ...(codeLine ? [codeLine] : []),
     "",
-    "Pastikan *Desa*, *Kelompok*, dan data diri diisi lengkap agar segera kami verifikasi. Terima kasih 🙏",
+    "Link ini bersifat pribadi, berlaku 7 hari, dan sekali pakai. Setelah dikirim ulang akan segera kami verifikasi. Terima kasih 🙏",
     "— Pengurus Gencar",
   ].join("\n");
 }
@@ -169,6 +173,12 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
   const [waReason, setWaReason] = useState("");
   const [waMessage, setWaMessage] = useState("");
   const [waCopied, setWaCopied] = useState(false);
+  const [waFixUrl, setWaFixUrl] = useState<string>("");
+  const [waFixCode, setWaFixCode] = useState<string | null>(null);
+  const [waFixExpires, setWaFixExpires] = useState<string | null>(null);
+  const [waFixLoading, setWaFixLoading] = useState(false);
+  const [waFixErr, setWaFixErr] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -177,49 +187,103 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
   }
 
+  async function generateFixLink(r: RegistrationRow, reasonText: string) {
+    setWaFixLoading(true);
+    setWaFixErr(null);
+    setLinkCopied(false);
+    try {
+      const res = await apiFetch<{ code: string; path: string; expiresAt: string }>(
+        `/api/admin/registrations/${r.userId}/fix-link`,
+        { method: "POST" }
+      );
+      const origin = (() => {
+        try { return window.location.origin; } catch { return "https://gencar.my.id"; }
+      })();
+      const fullUrl = `${origin}${res.path}`;
+      setWaFixCode(res.code);
+      setWaFixUrl(fullUrl);
+      setWaFixExpires(res.expiresAt);
+      setWaMessage(buildWaCorrectionMessage(r, reasonText, fullUrl, res.code));
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setWaFixErr(msg || "Gagal membuat link khusus perbaikan");
+      const fallbackUrl = getRegistrationFixUrl();
+      setWaFixUrl(fallbackUrl);
+      setWaFixCode(null);
+      setWaMessage(buildWaCorrectionMessage(r, reasonText, fallbackUrl, null));
+    } finally {
+      setWaFixLoading(false);
+    }
+  }
+
   function openWaModal(r: RegistrationRow) {
     const defaultReason = detectDefaultCorrectionReason(r);
-    const fixUrl = getRegistrationFixUrl();
     setWaTarget(r);
     setWaReason(defaultReason);
-    setWaMessage(buildWaCorrectionMessage(r, defaultReason, fixUrl));
+    setWaFixCode(null);
+    setWaFixUrl("");
+    setWaFixExpires(null);
+    setWaFixErr(null);
     setWaCopied(false);
+    setLinkCopied(false);
+    setWaMessage(buildWaCorrectionMessage(r, defaultReason, "Menyiapkan link khusus…", null));
+    void generateFixLink(r, defaultReason);
   }
 
   function updateWaReason(nextReason: string) {
     setWaReason(nextReason);
     if (waTarget) {
-      setWaMessage(buildWaCorrectionMessage(waTarget, nextReason, getRegistrationFixUrl()));
+      setWaMessage(
+        buildWaCorrectionMessage(
+          waTarget,
+          nextReason,
+          waFixUrl || getRegistrationFixUrl(),
+          waFixCode
+        )
+      );
     }
     setWaCopied(false);
+  }
+
+  async function copyTextSafe(text: string): Promise<boolean> {
+    if (!text) return false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function copyFixLink() {
+    if (!waFixUrl) return;
+    const copied = await copyTextSafe(waFixUrl);
+    if (copied) {
+      setLinkCopied(true);
+      showToast("Link khusus perbaikan berhasil disalin");
+      setTimeout(() => setLinkCopied(false), 2500);
+    } else {
+      showToast("Gagal menyalin link otomatis");
+    }
   }
 
   async function copyWaTemplate() {
     const text = waMessage.trim();
     if (!text) return;
-    let copied = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-    if (!copied) {
-      try {
-        const ta = document.createElement("textarea");
-        ta.value = text;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        copied = document.execCommand("copy");
-        document.body.removeChild(ta);
-      } catch {
-        copied = false;
-      }
-    }
+    const copied = await copyTextSafe(text);
     if (copied) {
       setWaCopied(true);
       showToast("Template WA berhasil disalin");
@@ -564,6 +628,89 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
                 </div>
               </div>
 
+              {/* Box Link & Kode Khusus Perbaikan */}
+              <div
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  border: waFixErr ? "1px solid #fecaca" : "1px solid #bbf7d0",
+                  background: waFixErr ? "#fef2f2" : "#f0fdf4",
+                  display: "grid",
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: waFixErr ? "#991b1b" : "#166534" }}>
+                    <IcoLink size={13} />
+                    Link Khusus Lengkapi Data
+                    {waFixCode && (
+                      <span
+                        style={{
+                          padding: "2px 7px",
+                          borderRadius: 6,
+                          background: "#dcfce7",
+                          border: "1px solid #86efac",
+                          fontFamily: "monospace",
+                          fontSize: 11.5,
+                          fontWeight: 800,
+                          color: "#14532d",
+                        }}
+                      >
+                        {waFixCode}
+                      </span>
+                    )}
+                  </span>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      disabled={waFixLoading || !waFixUrl}
+                      onClick={() => void copyFixLink()}
+                      style={{ padding: "3px 8px", fontSize: 11.5, background: "#fff" }}
+                    >
+                      {linkCopied ? <IcoCheck size={12} /> : <IcoCopy size={12} />}
+                      {linkCopied ? "Link Tersalin" : "Salin Link"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      disabled={waFixLoading}
+                      onClick={() => void generateFixLink(waTarget, waReason)}
+                      style={{ padding: "3px 8px", fontSize: 11.5, background: "#fff" }}
+                      title="Buat kode perbaikan baru (kode lama otomatis hangus)"
+                    >
+                      <IcoRefresh size={12} />
+                      Kode Baru
+                    </button>
+                  </div>
+                </div>
+                {waFixLoading ? (
+                  <div style={{ fontSize: 12, color: "#15803d" }}>Membuat kode unik perbaikan untuk {waTarget.name}…</div>
+                ) : waFixErr ? (
+                  <div style={{ fontSize: 12, color: "#991b1b" }}>{waFixErr}</div>
+                ) : (
+                  <>
+                    <div
+                      style={{
+                        fontSize: 12,
+                        fontFamily: "monospace",
+                        color: "#14532d",
+                        wordBreak: "break-all",
+                        background: "#ffffff",
+                        padding: "6px 8px",
+                        borderRadius: 6,
+                        border: "1px solid #dcfce7",
+                      }}
+                    >
+                      {waFixUrl}
+                    </div>
+                    <div style={{ fontSize: 11, color: "#15803d" }}>
+                      Data lama pendaftar otomatis terisi saat link dibuka. Berlaku 7 hari{waFixExpires ? ` (s/d ${fmtDate(waFixExpires)})` : ""} &amp; sekali pakai.
+                    </div>
+                  </>
+                )}
+              </div>
+
               <div style={{ display: "grid", gap: 6 }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)" }}>
                   Pilih Cepat Alasan Perbaikan
@@ -621,11 +768,11 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
                     Preview Pesan WhatsApp
                   </span>
                   <span style={{ fontSize: 11, color: "var(--muted)" }}>
-                    Sudah termasuk link {getRegistrationFixUrl()}
+                    {waFixCode ? `Sudah termasuk link kode ${waFixCode}` : `Sudah termasuk link ${getRegistrationFixUrl()}`}
                   </span>
                 </div>
                 <textarea
-                  rows={9}
+                  rows={10}
                   value={waMessage}
                   onChange={(e) => {
                     setWaMessage(e.target.value);
@@ -656,6 +803,7 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
+                  disabled={waFixLoading}
                   onClick={() => void copyWaTemplate()}
                   style={{
                     borderColor: waCopied ? "#86efac" : "var(--line)",
@@ -666,7 +814,7 @@ export default function RegistrationApprovalPanel({ onChanged }: { onChanged?: (
                   {waCopied ? <IcoCheck size={14} /> : <IcoCopy size={14} />}
                   {waCopied ? "Tersalin!" : "Salin Template"}
                 </button>
-                {waMeUrl && (
+                {waMeUrl && !waFixLoading && (
                   <a
                     href={waMeUrl}
                     target="_blank"
